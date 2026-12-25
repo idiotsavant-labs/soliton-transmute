@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.gpu*.lock
+.pids.lock
+.STOP_GUARD
+.GUARDIA_FIN
+.pilot_ready
+.base27b_ready
+logs/
+outputs/

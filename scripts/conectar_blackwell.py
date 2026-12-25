@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Helper local para conectarse por SSH/rsync a Google Colab (RTX PRO 6000 Blackwell 96 GB)
+a traves del tunel TCP de Pinggy creado por notebooks/colab_blackwell_96gb_pinggy.ipynb.
+
+Ejemplos:
+    python3 scripts/conectar_blackwell.py --endpoint rncda-1-2-3-4.a.free.pinggy.link:38241 --check
+    python3 scripts/conectar_blackwell.py --endpoint rncda-1-2-3-4.a.free.pinggy.link:38241 --sync
+    testspane-run --nombre "blackwell-job" --pasos "run" --tope 7200 -- \\
+      python3 scripts/conectar_blackwell.py --endpoint host:port --run "python3 scripts/..."
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+
+DEFAULT_KEY = str(pathlib.Path.home() / ".ssh" / "id_ed25519_colab_blackwell")
+REPO_ROOT = str(pathlib.Path(__file__).resolve().parent.parent)
+
+
+def parse_endpoint(ep: str) -> tuple[str, int]:
+    ep = ep.strip()
+    for prefix in ("tcp://", "ssh://", "root@"):
+        if ep.startswith(prefix):
+            ep = ep[len(prefix) :]
+    if ":" not in ep:
+        raise ValueError(f"Endpoint invalido '{ep}'. Esperado formato host:port (ej: xxx.pinggy.link:41234)")
+    host, port_s = ep.rsplit(":", 1)
+    return host.strip(), int(port_s.strip())
+
+
+def ssh_base_args(host: str, port: int, key: str, user: str) -> list[str]:
+    return [
+        "ssh",
+        "-i", key,
+        "-p", str(port),
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "ServerAliveInterval=20",
+        "-o", "ServerAliveCountMax=6",
+        "-o", "ConnectTimeout=15",
+        f"{user}@{host}",
+    ]
+
+
+def run_check(host: str, port: int, key: str, user: str) -> int:
+    remote_cmd = (
+        "echo '=== HOST ===' && hostname && uname -a && "
+        "echo '=== GPU ===' && nvidia-smi --query-gpu=name,memory.used,memory.total,compute_cap,driver_version --format=csv && "
+        "echo '=== DISK ===' && df -h / /workspace 2>/dev/null || df -h / && "
+        "echo '=== RAM ===' && free -h"
+    )
+    cmd = ssh_base_args(host, port, key, user) + [remote_cmd]
+    return subprocess.call(cmd)
+
+
+def run_sync(host: str, port: int, key: str, user: str, remote_dir: str) -> int:
+    mkdir_rc = subprocess.call(ssh_base_args(host, port, key, user) + [f"mkdir -p {shlex.quote(remote_dir)}"])
+    if mkdir_rc != 0:
+        return mkdir_rc
+    ssh_e = (
+        f"ssh -i {shlex.quote(key)} -p {port} "
+        "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=20"
+    )
+    cmd = [
+        "rsync",
+        "-azP",
+        "--delete",
+        "--exclude=.git/",
+        "--exclude=outputs/",
+        "--exclude=logs/",
+        "--exclude=__pycache__/",
+        "--exclude=*.pyc",
+        "--exclude=.GUARDIA_*",
+        "--exclude=.STOP_GUARD",
+        "-e", ssh_e,
+        f"{REPO_ROOT}/",
+        f"{user}@{host}:{remote_dir.rstrip('/')}/",
+    ]
+    return subprocess.call(cmd)
+
+
+def run_remote(host: str, port: int, key: str, user: str, remote_dir: str, command: str) -> int:
+    wrapped = (
+        f"mkdir -p {shlex.quote(remote_dir)} /workspace && "
+        f"cd {shlex.quote(remote_dir)} && "
+        f"set -o pipefail && "
+        f"({command}) 2>&1 | tee /workspace/current_job.log"
+    )
+    cmd = ssh_base_args(host, port, key, user) + ["bash", "-lc", wrapped]
+    proc = subprocess.Popen(cmd, stdout=sys.stdout, stderr=sys.stderr)
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        proc.terminate()
+        return 130
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Conecta esta maquina a Colab Blackwell 96 GB via Pinggy SSH.")
+    p.add_argument("--endpoint", required=True, help="host:port entregado por Pinggy (ej: xxx.pinggy.link:41234)")
+    p.add_argument("--key", default=DEFAULT_KEY, help=f"Clave privada SSH local (default: {DEFAULT_KEY})")
+    p.add_argument("--user", default="root", help="Usuario remoto SSH (default: root)")
+    p.add_argument("--remote-dir", default="/workspace/soliton-transmute", help="Directorio remoto de trabajo")
+    p.add_argument("--check", action="store_true", help="Verifica SSH, GPU Blackwell, RAM y disco")
+    p.add_argument("--sync", action="store_true", help="Sincroniza soliton-transmute hacia el Colab remoto")
+    p.add_argument("--run", default="", help="Ejecuta un comando remoto y refleja salida en stdout + /workspace/current_job.log")
+    args = p.parse_args()
+
+    if not os.path.exists(args.key):
+        print(f"[ERROR] No existe la clave privada {args.key}", file=sys.stderr)
+        return 2
+
+    host, port = parse_endpoint(args.endpoint)
+    if args.check:
+        rc = run_check(host, port, args.key, args.user)
+        if rc != 0:
+            return rc
+    if args.sync:
+        rc = run_sync(host, port, args.key, args.user, args.remote_dir)
+        if rc != 0:
+            return rc
+    if args.run:
+        return run_remote(host, port, args.key, args.user, args.remote_dir, args.run)
+    if not (args.check or args.sync or args.run):
+        return run_check(host, port, args.key, args.user)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

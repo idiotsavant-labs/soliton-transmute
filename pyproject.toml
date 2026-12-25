@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soliton-transmute"
+version = "0.1.0"
+description = "Mathematically exact checkpoint transmutation of Qwen3.5/Qwen3.8 hybrid models into Soliton-Core checkpoints for vllm-IdiotSavant"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.4",
+    "safetensors>=0.4",
+    "transformers>=4.57",
+    "numpy>=1.26",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["soliton_transmute*"]
