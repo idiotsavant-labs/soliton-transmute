@@ -15,6 +15,7 @@ import argparse
 import os
 import pathlib
 import shlex
+import socket
 import subprocess
 import sys
 
@@ -31,6 +32,26 @@ def parse_endpoint(ep: str) -> tuple[str, int]:
         raise ValueError(f"Endpoint invalido '{ep}'. Esperado formato host:port (ej: xxx.pinggy.link:41234)")
     host, port_s = ep.rsplit(":", 1)
     return host.strip(), int(port_s.strip())
+
+
+def _probe_ssh_banner(host: str, port: int, timeout: float = 5.0) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as sock:
+            sock.settimeout(timeout)
+            data = sock.recv(64)
+        return data.startswith(b"SSH-2.0-")
+    except OSError:
+        return False
+
+
+def select_active_endpoint(primary: str, backup: str = "") -> tuple[str, int]:
+    p_host, p_port = parse_endpoint(primary)
+    if not backup or not backup.strip():
+        return p_host, p_port
+    if _probe_ssh_banner(p_host, p_port, timeout=5.0):
+        return p_host, p_port
+    print(f"[failover] Endpoint primario {primary} no responde — cambiando a backup {backup}", file=sys.stderr)
+    return parse_endpoint(backup)
 
 
 def ssh_base_args(host: str, port: int, key: str, user: str) -> list[str]:
@@ -103,7 +124,8 @@ def run_remote(host: str, port: int, key: str, user: str, remote_dir: str, comma
 
 def main() -> int:
     p = argparse.ArgumentParser(description="Conecta esta maquina a Colab Blackwell 96 GB via Pinggy SSH.")
-    p.add_argument("--endpoint", required=True, help="host:port entregado por Pinggy (ej: xxx.pinggy.link:41234)")
+    p.add_argument("--endpoint", required=True, help="host:port primario entregado por Pinggy (ej: xxx.pinggy.link:10698)")
+    p.add_argument("--backup-endpoint", default="", help="host:port backup opcional (failover automatico si el primario no responde)")
     p.add_argument("--key", default=DEFAULT_KEY, help=f"Clave privada SSH local (default: {DEFAULT_KEY})")
     p.add_argument("--user", default="root", help="Usuario remoto SSH (default: root)")
     p.add_argument("--remote-dir", default="/workspace/soliton-transmute", help="Directorio remoto de trabajo")
@@ -116,7 +138,7 @@ def main() -> int:
         print(f"[ERROR] No existe la clave privada {args.key}", file=sys.stderr)
         return 2
 
-    host, port = parse_endpoint(args.endpoint)
+    host, port = select_active_endpoint(args.endpoint, args.backup_endpoint)
     if args.check:
         rc = run_check(host, port, args.key, args.user)
         if rc != 0:
