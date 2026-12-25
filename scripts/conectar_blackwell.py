@@ -74,6 +74,8 @@ def run_check(host: str, port: int, key: str, user: str) -> int:
         "echo '=== HOST ===' && hostname && uname -a && "
         "echo '=== GPU ===' && nvidia-smi --query-gpu=name,memory.used,memory.total,compute_cap,driver_version --format=csv && "
         "echo '=== DISK ===' && df -h / /workspace 2>/dev/null || df -h / && "
+        "echo '=== PERSIST ===' && (ls -ld /workspace/persist 2>/dev/null || echo 'no /workspace/persist') && "
+        "(test -f /root/.cache/huggingface/token && echo 'HF_TOKEN: OK' || echo 'HF_TOKEN: unset') && "
         "echo '=== RAM ===' && free -h"
     )
     cmd = ssh_base_args(host, port, key, user) + [remote_cmd]
@@ -106,6 +108,28 @@ def run_sync(host: str, port: int, key: str, user: str, remote_dir: str) -> int:
     return subprocess.call(cmd)
 
 
+def run_pull(host: str, port: int, key: str, user: str, remote_src: str, local_dst: str) -> int:
+    os.makedirs(local_dst, exist_ok=True)
+    ssh_e = (
+        f"ssh -4 -i {shlex.quote(key)} -p {port} "
+        "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=20"
+    )
+    src = remote_src if remote_src.endswith("/") else remote_src + "/"
+    dst = local_dst if local_dst.endswith("/") else local_dst + "/"
+    cmd = [
+        "rsync",
+        "-azPL",
+        "--partial",
+        "--append-verify",
+        "--exclude=__pycache__/",
+        "--exclude=*.pyc",
+        "-e", ssh_e,
+        f"{user}@{host}:{src}",
+        dst,
+    ]
+    return subprocess.call(cmd)
+
+
 def run_remote(host: str, port: int, key: str, user: str, remote_dir: str, command: str) -> int:
     wrapped = (
         f"mkdir -p {shlex.quote(remote_dir)} /workspace && "
@@ -129,8 +153,11 @@ def main() -> int:
     p.add_argument("--key", default=DEFAULT_KEY, help=f"Clave privada SSH local (default: {DEFAULT_KEY})")
     p.add_argument("--user", default="root", help="Usuario remoto SSH (default: root)")
     p.add_argument("--remote-dir", default="/workspace/soliton-transmute", help="Directorio remoto de trabajo")
-    p.add_argument("--check", action="store_true", help="Verifica SSH, GPU Blackwell, RAM y disco")
+    p.add_argument("--check", action="store_true", help="Verifica SSH, GPU Blackwell, persistencia Drive/HF, RAM y disco")
     p.add_argument("--sync", action="store_true", help="Sincroniza soliton-transmute hacia el Colab remoto")
+    p.add_argument("--pull", action="store_true", help="Descarga incrementalmente artefactos/checkpoints desde el Colab remoto")
+    p.add_argument("--pull-src", default="/workspace/persist/", help="Directorio remoto a descargar con --pull (default: /workspace/persist/)")
+    p.add_argument("--pull-dst", default=os.path.join(REPO_ROOT, "outputs", "blackwell_sync"), help="Directorio local destino para --pull")
     p.add_argument("--run", default="", help="Ejecuta un comando remoto y refleja salida en stdout + /workspace/current_job.log")
     args = p.parse_args()
 
@@ -147,9 +174,13 @@ def main() -> int:
         rc = run_sync(host, port, args.key, args.user, args.remote_dir)
         if rc != 0:
             return rc
+    if args.pull:
+        rc = run_pull(host, port, args.key, args.user, args.pull_src, args.pull_dst)
+        if rc != 0:
+            return rc
     if args.run:
         return run_remote(host, port, args.key, args.user, args.remote_dir, args.run)
-    if not (args.check or args.sync or args.run):
+    if not (args.check or args.sync or args.pull or args.run):
         return run_check(host, port, args.key, args.user)
     return 0
 
