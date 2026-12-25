@@ -1,0 +1,2703 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Soliton Pareto VRAM — Simulador Matemático Rate-Distortion &amp; KKT + Buscador HuggingFace</title>
+<style>
+  :root {
+    --bg: #080c14;
+    --bg-elev: #0f1624;
+    --card: #131c2e;
+    --card-2: #182338;
+    --border: #25344f;
+    --border-hi: #38517a;
+    --text: #e6edf7;
+    --muted: #93a4be;
+    --dim: #64748b;
+    --teal: #2dd4bf;
+    --cyan: #06b6d4;
+    --violet: #8b5cf6;
+    --pink: #ec4899;
+    --amber: #f59e0b;
+    --emerald: #10b981;
+    --sky: #38bdf8;
+    --orange: #fb923c;
+    --yellow: #facc15;
+    --red: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at 18% 0%, #111d36 0%, var(--bg) 52%);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.45;
+    min-height: 100vh;
+  }
+  header {
+    position: sticky; top: 0; z-index: 50;
+    background: rgba(8, 12, 20, 0.94);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+    padding: 11px 20px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--teal), var(--violet));
+    display: grid; place-items: center; font-weight: 800; color: #041016; font-family: var(--mono);
+    font-size: 15px; box-shadow: 0 0 18px rgba(45, 212, 191, 0.35);
+  }
+  .brand h1 { font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+  .brand p { font-size: 11.5px; color: var(--muted); }
+  .header-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+  select, input[type="number"], input[type="text"], input[type="password"], textarea {
+    background: var(--bg-elev); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 10px; font-family: var(--sans); font-size: 12.8px;
+    outline: none; transition: border-color 0.15s;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--teal); }
+  #presetSelect { min-width: 295px; font-weight: 600; }
+  .seg {
+    display: inline-flex; background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 8px; padding: 3px; gap: 3px;
+  }
+  .seg button {
+    background: transparent; border: none; color: var(--muted);
+    padding: 5px 11px; border-radius: 6px; font-size: 12.2px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s;
+  }
+  .seg button.active {
+    background: linear-gradient(135deg, rgba(45,212,191,0.22), rgba(139,92,246,0.22));
+    color: var(--text); border: 1px solid rgba(45,212,191,0.45);
+  }
+  .wrap { max-width: 1640px; margin: 0 auto; padding: 14px 20px 36px; }
+  /* HF Live Search Bar Panel */
+  .hf-panel {
+    background: linear-gradient(180deg, rgba(19, 28, 46, 0.96), rgba(15, 22, 36, 0.96));
+    border: 1px solid rgba(45, 212, 191, 0.36);
+    border-radius: 12px; padding: 13px 16px; margin-bottom: 14px;
+    box-shadow: 0 8px 26px rgba(0,0,0,0.34);
+  }
+  .hf-top {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  }
+  .hf-input-wrap { flex: 1; min-width: 260px; display: flex; gap: 7px; }
+  .hf-input-wrap input { flex: 1; font-size: 13px; padding: 8px 11px; }
+  .hf-subbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-top: 9px;
+  }
+  .hf-orgs { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .hf-orgs span { font-size: 11px; color: var(--muted); margin-right: 2px; }
+  .hf-results {
+    display: none; margin-top: 10px; max-height: 280px; overflow-y: auto;
+    border: 1px solid var(--border); border-radius: 9px; background: #0a101d;
+  }
+  .hf-results.open { display: block; }
+  .hf-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 11px; border-bottom: 1px solid rgba(37,52,79,0.55); cursor: pointer;
+    transition: background 0.12s;
+  }
+  .hf-row:last-child { border-bottom: none; }
+  .hf-row:hover { background: rgba(45,212,191,0.09); }
+  .hf-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .hf-repo-id { font-family: var(--mono); font-weight: 700; font-size: 12.5px; color: var(--text); }
+  .hf-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+  .hf-status {
+    margin-top: 8px; font-size: 11.8px; font-family: var(--mono);
+    padding: 7px 10px; border-radius: 7px; display: none;
+  }
+  .hf-status.ok { display: block; background: rgba(16,185,129,0.13); border: 1px solid rgba(16,185,129,0.5); color: #6ee7b7; }
+  .hf-status.info { display: block; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.45); color: #7dd3fc; }
+  .hf-status.err { display: block; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.55); color: #fca5a5; }
+  .hf-saved-bar {
+    display: none; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 9px;
+    padding-top: 8px; border-top: 1px dashed rgba(37,52,79,0.7);
+  }
+  .hf-saved-bar.show { display: flex; }
+  .hf-saved-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(139,92,246,0.14); border: 1px solid rgba(139,92,246,0.45);
+    color: #ddd6fe; padding: 3px 9px; border-radius: 999px; font-size: 11.2px; font-family: var(--mono);
+  }
+  .hf-saved-pill button {
+    background: none; border: none; color: #fca5a5; cursor: pointer; font-weight: 800; font-size: 12px; padding: 0 2px;
+  }
+  .alert-banner {
+    display: none; margin-bottom: 13px; padding: 11px 14px; border-radius: 9px;
+    background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.6);
+    color: #fecaca; font-size: 12.5px;
+  }
+  .alert-banner.show { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .alert-banner strong { color: #fca5a5; }
+  .quick-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 14px;
+  }
+  .quick-bar span { font-size: 11.5px; color: var(--muted); margin-right: 4px; }
+  .chip {
+    background: var(--card); border: 1px solid var(--border); color: var(--text);
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
+    transition: all 0.14s; font-weight: 500;
+  }
+  .chip:hover { border-color: var(--teal); color: var(--teal); }
+  .chip.active { background: rgba(45,212,191,0.16); border-color: var(--teal); color: var(--teal); }
+  .chip.star { border-color: rgba(250,204,21,0.45); color: #fde047; }
+  .main-grid {
+    display: grid; grid-template-columns: 385px minmax(0, 1fr); gap: 16px; align-items: start;
+  }
+  @media (max-width: 1120px) { .main-grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; margin-bottom: 14px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+  }
+  .card-hd {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 11px; padding-bottom: 8px; border-bottom: 1px solid rgba(37,52,79,0.7);
+  }
+  .card-hd h2 { font-size: 13.5px; font-weight: 700; letter-spacing: 0.01em; }
+  .tag {
+    font-family: var(--mono); font-size: 10.2px; padding: 2px 7px; border-radius: 999px;
+    border: 1px solid var(--border-hi); color: var(--teal); background: rgba(45,212,191,0.08);
+    white-space: nowrap;
+  }
+  .tag.amber { color: var(--amber); border-color: rgba(245,158,11,0.45); background: rgba(245,158,11,0.1); }
+  .tag.violet { color: #c4b5fd; border-color: rgba(139,92,246,0.45); background: rgba(139,92,246,0.12); }
+  .tag.emerald { color: #6ee7b7; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.12); }
+  .tag.red { color: #fca5a5; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.12); }
+  .tag.sky { color: #7dd3fc; border-color: rgba(56,189,248,0.45); background: rgba(56,189,248,0.12); }
+  .ctrl { margin-bottom: 12px; }
+  .ctrl:last-child { margin-bottom: 0; }
+  .ctrl-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; gap: 8px; }
+  .ctrl-top label { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .ctrl-val { font-family: var(--mono); font-size: 12.4px; font-weight: 700; color: var(--text); }
+  input[type="range"] {
+    width: 100%; accent-color: var(--teal); cursor: pointer; height: 5px;
+    background: var(--bg-elev); border-radius: 4px;
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .btn-sm {
+    background: var(--card-2); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 9px; border-radius: 6px; font-size: 11.5px; cursor: pointer; font-weight: 600;
+    transition: all 0.14s; white-space: nowrap;
+  }
+  .btn-sm:hover { border-color: var(--teal); color: var(--teal); }
+  .btn-primary {
+    background: linear-gradient(135deg, rgba(45,212,191,0.24), rgba(6,182,212,0.24));
+    border-color: var(--teal); color: var(--teal);
+  }
+  .kkt-pills {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-top: 10px;
+  }
+  .kkt-pill {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 9px;
+  }
+  .kkt-pill .k { font-size: 10.5px; color: var(--muted); }
+  .kkt-pill .v { font-family: var(--mono); font-size: 13px; font-weight: 700; margin-top: 1px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 6px 0; border-bottom: 1px dashed rgba(37,52,79,0.6);
+  }
+  .toggle-row:last-child { border-bottom: none; }
+  .toggle-row .lbl { font-size: 12px; }
+  .toggle-row .sub { font-size: 10.5px; color: var(--muted); display: block; }
+  .switch { position: relative; display: inline-block; width: 38px; height: 21px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; background: #26334c; border-radius: 999px;
+    transition: 0.18s; cursor: pointer; border: 1px solid var(--border-hi);
+  }
+  .slider:before {
+    content: ""; position: absolute; height: 15px; width: 15px; left: 2px; bottom: 2px;
+    background: #cbd5e1; border-radius: 50%; transition: 0.18s;
+  }
+  .switch input:checked + .slider { background: rgba(45,212,191,0.32); border-color: var(--teal); }
+  .switch input:checked + .slider:before { transform: translateX(17px); background: var(--teal); }
+  .switch.danger input:not(:checked) + .slider { background: rgba(239,68,68,0.35); border-color: var(--red); }
+  .arch-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 8px;
+  }
+  .arch-field label { display: block; font-size: 10.5px; color: var(--muted); margin-bottom: 2px; }
+  .arch-field input { width: 100%; padding: 4px 7px; font-family: var(--mono); font-size: 12px; }
+  details summary {
+    cursor: pointer; font-weight: 700; font-size: 12.8px; color: var(--text);
+    list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  }
+  details summary::-webkit-details-marker { display: none; }
+  .code-hint {
+    background: #070b12; border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 8px; font-family: var(--mono); font-size: 10.5px; color: #7dd3fc;
+    overflow-x: auto; white-space: nowrap; margin: 7px 0;
+  }
+  .import-status {
+    margin-top: 7px; font-size: 11.5px; font-family: var(--mono); padding: 6px 8px;
+    border-radius: 6px; display: none;
+  }
+  .import-status.ok { display: block; background: rgba(16,185,129,0.14); border: 1px solid rgba(16,185,129,0.5); color: #6ee7b7; }
+  .import-status.err { display: block; background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.5); color: #fca5a5; }
+  .kpi-grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px;
+  }
+  @media (max-width: 1350px) { .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  @media (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi {
+    background: var(--card); border: 1px solid var(--border); border-radius: 11px;
+    padding: 11px 13px;
+  }
+  .kpi .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .kpi .v { font-family: var(--mono); font-size: 18.5px; font-weight: 800; margin: 3px 0 2px; }
+  .kpi .s { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  .chart-wrap { position: relative; width: 100%; }
+  #paretoSvg { width: 100%; height: 375px; display: block; cursor: crosshair; }
+  .tooltip {
+    position: absolute; pointer-events: none; display: none; z-index: 20;
+    background: rgba(9, 14, 24, 0.96); border: 1px solid var(--teal);
+    border-radius: 8px; padding: 8px 11px; font-size: 11.5px; font-family: var(--mono);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55); max-width: 295px;
+  }
+  .legend-row {
+    display: flex; flex-wrap: wrap; gap: 14px; margin-top: 8px; font-size: 11.5px; color: var(--muted);
+  }
+  .leg-item { display: inline-flex; align-items: center; gap: 6px; }
+  .leg-line { width: 18px; height: 3px; border-radius: 2px; display: inline-block; }
+  .stack-bar {
+    width: 100%; height: 28px; border-radius: 8px; overflow: hidden;
+    display: flex; background: var(--bg-elev); border: 1px solid var(--border); margin-bottom: 12px;
+  }
+  .stack-seg {
+    height: 100%; transition: width 0.2s; display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10px; font-weight: 700; color: #050a12; overflow: hidden; white-space: nowrap;
+  }
+  .breakdown-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px;
+  }
+  .bk-card {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; border-left: 3px solid var(--teal);
+  }
+  .bk-card .bk-t { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .bk-card .bk-v { font-family: var(--mono); font-size: 15px; font-weight: 700; margin: 2px 0; }
+  .bk-card .bk-s { font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+  .kv-meta-bar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 10px; padding: 7px 10px; border-radius: 8px;
+    background: var(--bg-elev); border: 1px solid var(--border);
+  }
+  .kv-meta-left { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 11.5px; }
+  .kv-meta-comp { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--sky); }
+  .kv-alert {
+    display: none; margin-bottom: 10px; padding: 8px 11px; border-radius: 8px;
+    font-size: 11.5px; line-height: 1.4;
+  }
+  .kv-alert.pass2 {
+    display: block; background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.5); color: #fde68a;
+  }
+  .kv-alert.exp {
+    display: block; background: rgba(139,92,246,0.14); border: 1px solid rgba(139,92,246,0.55); color: #ddd6fe;
+  }
+  .two-sub { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  @media (max-width: 1180px) { .two-sub { grid-template-columns: 1fr; } }
+  .sens-list { display: flex; flex-direction: column; gap: 7px; }
+  .sens-item {
+    background: var(--bg-elev); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center;
+  }
+  .sens-item.best { border-color: rgba(16,185,129,0.6); background: rgba(16,185,129,0.08); }
+  .sens-item.warn { border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.07); }
+  .sens-rank {
+    width: 22px; height: 22px; border-radius: 6px; background: var(--card-2);
+    display: grid; place-items: center; font-family: var(--mono); font-size: 11px; font-weight: 800;
+  }
+  .sens-bar-bg { width: 100%; height: 5px; background: #1e293b; border-radius: 3px; margin-top: 4px; overflow: hidden; }
+  .sens-bar-fg { height: 100%; background: var(--teal); border-radius: 3px; }
+  .cat-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px;
+  }
+  .table-scroll { overflow-x: auto; max-height: 520px; overflow-y: auto; border: 1px solid var(--border); border-radius: 9px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.2px; }
+  thead th {
+    position: sticky; top: 0; background: #10192b; color: var(--muted);
+    text-align: left; padding: 9px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.03em;
+    border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; white-space: nowrap;
+  }
+  thead th:hover { color: var(--teal); }
+  tbody tr {
+    border-bottom: 1px solid rgba(37,52,79,0.55); cursor: pointer; transition: background 0.12s;
+  }
+  tbody tr:hover { background: rgba(45, 212, 191, 0.08); }
+  tbody tr.selected { background: rgba(45, 212, 191, 0.15); outline: 1px solid rgba(45,212,191,0.45); }
+  tbody td { padding: 8px 10px; white-space: nowrap; }
+  td.mono { font-family: var(--mono); }
+  .hw-badge {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-family: var(--mono);
+    font-size: 10.5px; font-weight: 700;
+  }
+  .hw-edge { background: rgba(16,185,129,0.16); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.45); }
+  .hw-1x { background: rgba(45,212,191,0.16); color: #5eead4; border: 1px solid rgba(45,212,191,0.45); }
+  .hw-2x { background: rgba(56,189,248,0.16); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.45); }
+  .hw-4x { background: rgba(139,92,246,0.18); color: #c4b5fd; border: 1px solid rgba(139,92,246,0.45); }
+  .hw-8x { background: rgba(245,158,11,0.18); color: #fcd34d; border: 1px solid rgba(245,158,11,0.45); }
+  .hw-cluster { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
+  .fam-pill {
+    font-size: 10.5px; padding: 2px 7px; border-radius: 5px; background: var(--card-2); color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+  .inline-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 11.8px; color: var(--muted); cursor: pointer; }
+  .inline-chk input { accent-color: var(--teal); cursor: pointer; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="brand-mark">Φ*</div>
+    <div>
+      <h1>Soliton Pareto VRAM — Simulador Rate-Distortion &amp; KKT + Buscador HuggingFace</h1>
+      <p>19 modelos frontera Dic-2026 + búsqueda en vivo en HuggingFace (1 click, ~3 KB <code>config.json</code>, 0 pesos descargados)</p>
+    </div>
+  </div>
+  <div class="header-controls">
+    <select id="presetSelect" aria-label="Seleccionar arquitectura de modelo"></select>
+    <button class="btn-sm" id="btnOpenImport" type="button">📥 Pegar JSON</button>
+    <div class="seg" role="tablist">
+      <button id="btnModeKKT" class="active" type="button">⚡ Óptimo KKT</button>
+      <button id="btnModeManual" type="button">🎛️ Perillas Manuales</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <!-- PROMINENT HUGGINGFACE LIVE SEARCH BAR -->
+  <section class="hf-panel" aria-label="Buscador de modelos HuggingFace en vivo">
+    <div class="hf-top">
+      <div class="hf-input-wrap">
+        <input type="text" id="hfQuery" placeholder="Buscar en HuggingFace (ej. Qwen4, GLM-5.4, DeepSeek-V4) o pegar org/repo o URL https://huggingface.co/..." autocomplete="off">
+        <button class="btn-sm btn-primary" id="btnHfSearch" type="button">🔍 Buscar en HF</button>
+      </div>
+      <select id="hfSort" aria-label="Ordenar resultados de HuggingFace">
+        <option value="downloads" selected>Orden: Descargas</option>
+        <option value="likes">Orden: Likes</option>
+        <option value="lastModified">Orden: Más recientes</option>
+      </select>
+      <label class="inline-chk" title="Excluye repos cuantizados comunitarios para mostrar pesos base safetensors">
+        <input type="checkbox" id="chkHfBaseOnly" checked>
+        Solo modelos base (ocultar GGUF / MLX / EXL2 / AWQ / GPTQ)
+      </label>
+    </div>
+
+    <div class="hf-subbar">
+      <div class="hf-orgs">
+        <span>Orgs rápidas:</span>
+        <button class="chip" data-hforg="Qwen">Qwen</button>
+        <button class="chip" data-hforg="deepseek-ai">deepseek-ai</button>
+        <button class="chip" data-hforg="zai-org">zai-org</button>
+        <button class="chip" data-hforg="mistralai">mistralai</button>
+        <button class="chip" data-hforg="google">google</button>
+        <button class="chip" data-hforg="moonshotai">moonshotai</button>
+        <button class="chip" data-hforg="MiniMaxAI">MiniMaxAI</button>
+        <button class="chip" data-hforg="nvidia">nvidia</button>
+      </div>
+      <details id="hfTokenDetails">
+        <summary style="font-size:11.5px; color:var(--muted); font-weight:600;">🔑 Token HF (solo modelos gated)</summary>
+        <div style="display:flex; gap:6px; margin-top:6px; align-items:center;">
+          <input type="password" id="hfTokenInput" placeholder="hf_... (guardado solo en sessionStorage)" style="min-width:240px; font-family:var(--mono); font-size:11.5px;">
+          <button class="btn-sm" id="btnClearHfToken" type="button">Limpiar</button>
+        </div>
+      </details>
+    </div>
+
+    <div id="hfStatus" class="hf-status"></div>
+    <div id="hfResults" class="hf-results"></div>
+    <div id="hfSavedBar" class="hf-saved-bar"></div>
+  </section>
+
+  <div id="gdnAlert" class="alert-banner">
+    <div>
+      <strong>⚠️ ACANTILADO FÍSICO GDN / SSM FP16 ACTIVO:</strong> Con <code>q_gdn = FP16</code>, toda cabeza lenta con <code>α &gt; 1 - 2⁻¹² = 0.999756</code> sufre <strong>100% estancamiento</strong> más allá de <strong>1,419 tokens</strong> (verificado en <code>f0_27b_causal_report.json</code>). Ahorras apenas <span id="gdnSaveTxt">0.07 GB</span> destruyendo memoria de largo contexto.
+    </div>
+    <button class="btn-sm" id="btnRestoreFP32" type="button">Restaurar GDN FP32</button>
+  </div>
+
+  <div class="quick-bar">
+    <span>Presets precargados Dic-2026:</span>
+    <button class="chip star" data-preset="qwen38_27b">★ Qwen3.8-27B (Real)</button>
+    <button class="chip" data-preset="qwen4_35b_a3b">Qwen4-35B-A3B</button>
+    <button class="chip" data-preset="deepseek_v41_flash">DeepSeek-V4.1-Flash</button>
+    <button class="chip" data-preset="glm54">GLM-5.4 (Loop 754B)</button>
+    <button class="chip" data-preset="nemochonk_nano">NemoChonk-Nano-95B</button>
+    <button class="chip" data-preset="mistral_large_3">Mistral-Large-3-675B</button>
+    <button class="chip" data-preset="gemma4_26b">Gemma-4-26B-A4B</button>
+    <button class="chip" data-preset="nemotron_cascade3">Nemotron-Cascade-3-30B</button>
+  </div>
+
+  <div class="main-grid">
+    <!-- LEFT CONTROLS -->
+    <aside>
+      <!-- KKT MODE CARD -->
+      <div id="kktCard" class="card">
+        <div class="card-hd">
+          <h2>⚡ Solucionador Óptimo KKT (Water-Filling)</h2>
+          <span class="tag" id="kktLambdaTag">λ* = —</span>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldTargetKL">Tolerancia de Calidad ΔKL (nats) / Q<sub>ret</sub></label>
+            <span class="ctrl-val" id="valTargetKL">0.150 nats (86.1%)</span>
+          </div>
+          <input type="range" id="sldTargetKL" min="0" max="100" step="0.5" value="48">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldTargetVRAM">Objetivo VRAM Total (GB)</label>
+            <span class="ctrl-val" id="valTargetVRAM">— GB</span>
+          </div>
+          <input type="range" id="sldTargetVRAM" min="1" max="60" step="0.1" value="15">
+        </div>
+        <div class="btn-row">
+          <button class="btn-sm" id="btnKnee" type="button">🎯 Rodilla Óptima</button>
+          <button class="btn-sm" id="btnFit1x3090" type="button">1× 3090 (24 GB)</button>
+          <button class="btn-sm" id="btnFit2x3090" type="button">2× 3090 (48 GB)</button>
+          <button class="btn-sm" id="btnHighQ" type="button">Alta Calidad (KL 0.05)</button>
+        </div>
+        <div class="kkt-pills">
+          <div class="kkt-pill"><div class="k">Zona 2 Mixers b₂*</div><div class="v" id="pillB2" style="color:var(--cyan)">—</div></div>
+          <div class="kkt-pill"><div class="k">Zona 3 MLP/MoE b₃*</div><div class="v" id="pillB3" style="color:var(--violet)">—</div></div>
+          <div class="kkt-pill"><div class="k">Zona 4 Vocab b₄*</div><div class="v" id="pillB4" style="color:var(--pink)">—</div></div>
+          <div class="kkt-pill"><div class="k">TransMLA / MLA c<sub>kv</sub>*</div><div class="v" id="pillCkv" style="color:var(--sky)">—</div></div>
+        </div>
+      </div>
+
+      <!-- MANUAL MODE CARD -->
+      <div id="manualCard" class="card hidden">
+        <div class="card-hd">
+          <h2>🎛️ Perillas Manuales por Zona</h2>
+          <button class="btn-sm" id="btnSnapKKT" type="button">Copiar Óptimo KKT</button>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldB2">Zona 2 — Mixers GDN/FA/MLA (bits nominales)</label>
+            <span class="ctrl-val" id="valB2" style="color:var(--cyan)">4.00 b</span>
+          </div>
+          <input type="range" id="sldB2" min="3" max="16" step="0.25" value="4">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldB3">Zona 3 — MLP / Expertos MoE (bits)</label>
+            <span class="ctrl-val" id="valB3" style="color:var(--violet)">2.75 b</span>
+          </div>
+          <input type="range" id="sldB3" min="2" max="16" step="0.25" value="2.75">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldB4">Zona 4 — Embed / LM-Head (bits)</label>
+            <span class="ctrl-val" id="valB4" style="color:var(--pink)">8.00 b</span>
+          </div>
+          <input type="range" id="sldB4" min="4" max="16" step="0.5" value="8">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldCkv">TransMLA / MLA Latente c<sub>kv</sub></label>
+            <span class="ctrl-val" id="valCkv" style="color:var(--sky)">768</span>
+          </div>
+          <input type="range" id="sldCkv" min="128" max="2048" step="64" value="768">
+        </div>
+      </div>
+
+      <!-- RUNTIME & PHYSICS CARD -->
+      <div class="card">
+        <div class="card-hd">
+          <h2>⚙️ Contexto, Concurrencia y Física Solitónica</h2>
+          <span class="tag violet" id="archFamilyTag">GDN+FA</span>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldCtx">Contexto T<sub>ctx</sub> (escala log)</label>
+            <span class="ctrl-val" id="valCtx">32,768 tokens</span>
+          </div>
+          <input type="range" id="sldCtx" min="12" max="20" step="0.25" value="15">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldBatch">Concurrencia / Batch B</label>
+            <span class="ctrl-val" id="valBatch">1 seq</span>
+          </div>
+          <input type="range" id="sldBatch" min="1" max="32" step="1" value="1">
+        </div>
+        <div class="ctrl">
+          <label for="selKvDtype" style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Modo KV Cache Solitónica</label>
+          <select id="selKvDtype" style="width:100%;">
+            <option value="bf16">BF16 (16-bit) — 1.0×</option>
+            <option value="fp8" selected>FP8 / INT8 (sk18h) — 2.0×</option>
+            <option value="pesq">#1 PESQ (K_rope INT8 + K_nope/V INT4 + VENT=2) — 3.34×</option>
+            <option value="transmla">#2 PESQ-TransMLA Absorbido (r_knorm + Spectral-Tiered) — 5.75×–6.02×</option>
+            <option value="transmla_swa">#2 + #6A TransMLA + Zona I SWA (W=4096) — 7.31×</option>
+            <option value="transmla_swa_cla">#2 + #6A + #6B TransMLA + SWA + CLA (Pass-2) — 12.04×</option>
+            <option value="darboux">#3 + #4 Condensación Darboux O(1) (W=2048+B=4096+M_rad FP32)</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <label for="selTP" style="font-size:11px;color:var(--muted);display:block;margin-bottom:4px;">Tensor Parallel (TP)</label>
+          <select id="selTP" style="width:100%;">
+            <option value="1" selected>TP = 1 GPU</option>
+            <option value="2">TP = 2 GPUs</option>
+            <option value="4">TP = 4 GPUs</option>
+            <option value="8">TP = 8 GPUs</option>
+          </select>
+        </div>
+        <div class="toggle-row">
+          <div><span class="lbl">Hadamard + E8P/Lloyd-Max + SVD32</span><span class="sub">Desplaza Pareto ~0.9–1.0 bpw izquierda</span></div>
+          <label class="switch"><input type="checkbox" id="chkSoliton" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><span class="lbl">PESQ RoPE W8 (w<sub>qk_rope</sub> ≥ 8b)</span><span class="sub">Protege fase posicional (+2.6–2.9 dB SNR)</span></div>
+          <label class="switch"><input type="checkbox" id="chkPESQ" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><span class="lbl">L2 Hadamard RAM Offload (3.88×)</span><span class="sub">Comprime KV frío (&gt;4K) en RAM host</span></div>
+          <label class="switch"><input type="checkbox" id="chkOffload"><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row" id="rowEngramOffload">
+          <div><span class="lbl">Offload Engram a CPU RAM / NVMe</span><span class="sub" id="subEngramOffload">Saca tabla Engram 196B de VRAM GPU</span></div>
+          <label class="switch"><input type="checkbox" id="chkEngramOffload" checked><span class="slider"></span></label>
+        </div>
+        <div class="toggle-row">
+          <div><span class="lbl">Estado GDN / SSM en FP32</span><span class="sub">Piso físico duro (evita acantilado 1,419 tok)</span></div>
+          <label class="switch danger"><input type="checkbox" id="chkGdnFP32" checked><span class="slider"></span></label>
+        </div>
+      </div>
+
+      <!-- MANUAL ZERO-DOWNLOAD CONFIG.JSON IMPORTER -->
+      <div class="card">
+        <details id="importDetails">
+          <summary>
+            <span>📥 Pegar / subir config.json o params.json</span>
+            <span class="tag emerald">Offline 3 KB</span>
+          </summary>
+          <p style="font-size:11.5px; color:var(--muted); margin-top:8px;">
+            Respaldo offline si el repo no tiene config en <code>main</code> o trabajas sin red:
+          </p>
+          <div class="code-hint">curl -sL https://huggingface.co/&lt;org&gt;/&lt;repo&gt;/raw/main/config.json</div>
+          <textarea id="txtImportJson" rows="5" style="width:100%; font-family:var(--mono); font-size:11px; resize:vertical;" placeholder='Pega aquí config.json (plano o text_config) o Mistral params.json...'></textarea>
+          <div class="btn-row" style="align-items:center;">
+            <button class="btn-sm btn-primary" id="btnParseJson" type="button">⚡ Analizar y Cargar</button>
+            <label class="btn-sm" style="cursor:pointer;">
+              📂 Subir .json
+              <input type="file" id="fileImportJson" accept=".json,application/json" style="display:none;">
+            </label>
+            <button class="btn-sm" id="btnLoadSampleJson" type="button">Ejemplo</button>
+          </div>
+          <div id="importStatus" class="import-status"></div>
+        </details>
+      </div>
+
+      <!-- CUSTOM ARCHITECTURE EDITOR -->
+      <div class="card">
+        <details id="archDetails">
+          <summary>
+            <span>🧬 Editor Arquitectónico (X, c)</span>
+            <span class="tag" id="paramCountTag">26.90B</span>
+          </summary>
+          <div class="arch-grid">
+            <div class="arch-field"><label>L<sub>GDN</sub> / Linear</label><input type="number" id="inLgdn" min="0" max="250"></div>
+            <div class="arch-field"><label>L<sub>FA</sub> / DSA / MLA</label><input type="number" id="inLfa" min="0" max="250"></div>
+            <div class="arch-field"><label>Hidden D</label><input type="number" id="inD" min="256" max="32768" step="128"></div>
+            <div class="arch-field"><label>MLP D<sub>ff</sub> (Denso)</label><input type="number" id="inDff" min="0" max="131072" step="128"></div>
+            <div class="arch-field"><label>GDN H<sub>k</sub></label><input type="number" id="inHk" min="0" max="256"></div>
+            <div class="arch-field"><label>GDN H<sub>v</sub></label><input type="number" id="inHv" min="0" max="512"></div>
+            <div class="arch-field"><label>GDN d<sub>k</sub> = d<sub>v</sub></label><input type="number" id="inDk" min="16" max="512" step="16"></div>
+            <div class="arch-field"><label>FA H<sub>q</sub></label><input type="number" id="inHq" min="1" max="256"></div>
+            <div class="arch-field"><label>FA H<sub>kv</sub></label><input type="number" id="inHkv" min="1" max="256"></div>
+            <div class="arch-field"><label>FA d<sub>h</sub></label><input type="number" id="inDh" min="32" max="512" step="32"></div>
+            <div class="arch-field"><label>f<sub>rope</sub> (0..1)</label><input type="number" id="inFrope" min="0" max="1" step="0.05"></div>
+            <div class="arch-field"><label>Vocab V</label><input type="number" id="inV" min="1000" max="500000" step="1024"></div>
+            <div class="arch-field"><label>MoE Expertos E</label><input type="number" id="inE" min="1" max="1024"></div>
+            <div class="arch-field"><label>MoE top_k</label><input type="number" id="inTopK" min="1" max="64"></div>
+            <div class="arch-field"><label>MoE D<sub>exp</sub></label><input type="number" id="inDexp" min="0" max="65536" step="128"></div>
+            <div class="arch-field"><label>MoE D<sub>shared</sub></label><input type="number" id="inDsh" min="0" max="65536" step="128"></div>
+            <div class="arch-field"><label>MLA kv_lora c<sub>kv</sub></label><input type="number" id="inNativeMla" min="0" max="4096" step="64"></div>
+            <div class="arch-field"><label>SWA Ratio (0..1)</label><input type="number" id="inSwaRatio" min="0" max="1" step="0.05"></div>
+            <div class="arch-field"><label>SWA Window</label><input type="number" id="inSwaWin" min="0" max="131072" step="128"></div>
+            <div class="arch-field"><label>Capas Densas L<sub>d</sub></label><input type="number" id="inLdense" min="0" max="250"></div>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <!-- RIGHT VISUALIZATIONS -->
+    <main>
+      <!-- KPI STRIP -->
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="k">VRAM Total / Por GPU</div>
+          <div class="v" id="kpiTotal" style="color:var(--teal)">—</div>
+          <div class="s" id="kpiPerGpu">— GB/GPU</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Distorsión ΔKL / Calidad</div>
+          <div class="v" id="kpiKL" style="color:var(--yellow)">—</div>
+          <div class="s" id="kpiQual">Q_ret = —%</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Hardware &amp; Margen</div>
+          <div class="v" id="kpiHw" style="font-size:15.5px;">—</div>
+          <div class="s" id="kpiHeadroom">—</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Contexto Máx (target)</div>
+          <div class="v" id="kpiMaxCtx" style="color:var(--sky)">—</div>
+          <div class="s" id="kpiKvComp">KV comp: —</div>
+        </div>
+        <div class="kpi">
+          <div class="k">Eficiencia de Pesos</div>
+          <div class="v" id="kpiBpw" style="color:var(--violet)">—</div>
+          <div class="s" id="kpiComp">vs BF16: —</div>
+        </div>
+      </div>
+
+      <!-- PANEL 1: PARETO FRONTIER CHART -->
+      <div class="card">
+        <div class="card-hd">
+          <h2>📈 Frontera de Pareto: Calidad vs. VRAM Total (click en la curva para saltar al punto KKT)</h2>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div class="seg">
+              <button id="btnYKL" class="active" type="button">Eje Y: ΔKL (nats)</button>
+              <button id="btnYQual" type="button">Eje Y: Calidad (%)</button>
+            </div>
+            <div class="seg">
+              <button id="btnXZoom" class="active" type="button">Zoom Óptimo</button>
+              <button id="btnXFull" type="button">Hasta BF16</button>
+            </div>
+          </div>
+        </div>
+        <div class="chart-wrap">
+          <svg id="paretoSvg" viewBox="0 0 920 375" preserveAspectRatio="none"></svg>
+          <div id="chartTooltip" class="tooltip"></div>
+        </div>
+        <div class="legend-row">
+          <span class="leg-item"><span class="leg-line" style="background:var(--teal)"></span>Frontera Solitónica KKT (Hadamard+E8P+SVD32)</span>
+          <span class="leg-item"><span class="leg-line" style="background:var(--orange); border-top:2px dashed var(--orange); height:0"></span>Baseline sin rotación</span>
+          <span class="leg-item"><span style="color:var(--cyan);font-weight:800;">◆</span>Rodilla Óptima KKT</span>
+          <span class="leg-item"><span style="color:var(--yellow);font-weight:800;">●</span>Tu Punto Activo</span>
+          <span class="leg-item"><span style="color:#f472b6;font-weight:800;">★</span>Checkpoints Reales Medidos (27B)</span>
+        </div>
+      </div>
+
+      <!-- PANELS 2 & 3: VRAM BREAKDOWN + MARGINAL SENSITIVITY -->
+      <div class="two-sub">
+        <div class="card">
+          <div class="card-hd">
+            <h2>🧱 Desglose de VRAM en Vivo</h2>
+            <span class="tag" id="bkActiveTag">Activos: —</span>
+          </div>
+          <div id="kvMetaBar" class="kv-meta-bar"></div>
+          <div id="kvModeAlert" class="kv-alert"></div>
+          <div id="stackBar" class="stack-bar"></div>
+          <div id="breakdownGrid" class="breakdown-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <h2>🧭 Sensibilidad Marginal (∂KL / ∂GB)</h2>
+            <span class="tag emerald">Ranking en vivo</span>
+          </div>
+          <div id="sensList" class="sens-list"></div>
+        </div>
+      </div>
+
+      <!-- PANEL 4: 19 VERIFIED DEC-2026 + HF LIVE MODELS CATALOG -->
+      <div class="card">
+        <div class="card-hd">
+          <h2 id="catHeading">🗂️ Catálogo Comparativo — 19 Modelos Frontera Dic-2026 + HF Live (click para cargar)</h2>
+          <span class="tag" id="catCtxTag">Evaluado @ T_ctx = 32K, B = 1, ΔKL ≈ 0.20</span>
+        </div>
+        <div class="cat-toolbar">
+          <div class="btn-row" style="margin:0;">
+            <button class="chip active" data-fam="all">Todos</button>
+            <button class="chip" data-fam="hflive">HF Live</button>
+            <button class="chip" data-fam="qwen">Qwen 3.8+/4 (4)</button>
+            <button class="chip" data-fam="deepseek">DeepSeek V4 (2)</button>
+            <button class="chip" data-fam="glm">Z.ai GLM-5.3/5.4 (3)</button>
+            <button class="chip" data-fam="mistral">Mistral Dic-26 (5)</button>
+            <button class="chip" data-fam="frontier">Moonshot/MiniMax/Google/NV (5)</button>
+          </div>
+          <input type="text" id="catSearch" placeholder="Filtrar tabla (ej. Qwen4, GLM-5.4, NemoChonk, HF Live)..." style="min-width:265px;">
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th data-sort="name">Modelo (HuggingFace ID)</th>
+                <th data-sort="archTag">Arquitectura / Dtype</th>
+                <th data-sort="totalParams">Params (Tot / Act)</th>
+                <th data-sort="maxCtx">Ctx Máx</th>
+                <th data-sort="bf16GB">BF16 Pesos</th>
+                <th data-sort="optWeightsGB">Soliton KKT Pesos</th>
+                <th data-sort="optTotalGB">Soliton Total VRAM</th>
+                <th data-sort="kvComp">Compresión KV</th>
+                <th data-sort="hwRank">Hardware</th>
+              </tr>
+            </thead>
+            <tbody id="catBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script id="soliton-pareto-engine">
+(function(root) {
+  "use strict";
+
+  // =========================================================================
+  // 1. CATALOGO ESTRICTO DE 19 MODELOS FRONTERA HUGGINGFACE DIC-2026
+  // =========================================================================
+  const MODEL_CATALOG = [
+    // --- Grupo 1: Qwen (solo Qwen3.8+ y Qwen4) [4] ---
+    {
+      id: "qwen38_27b", name: "Qwen/Qwen3.8-27B ★", family: "qwen", archTag: "GDN+FA 3:1 (Real)",
+      calibrated: true, max_ctx: 262144, native_dtype: "BF16",
+      L_gdn: 48, L_fa: 16, D: 5120, D_ff: 17408, H_k: 16, H_v: 48, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 24, H_kv: 4, d_h: 256, f_rope: 0.25, g_q: 2, V: 248320, tie: 2,
+      E: 1, top_k: 1, D_exp: 0, D_sh: 0, L_dense: 64, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "qwen4_35b_a3b", name: "Qwen/Qwen4-35B-A3B", family: "qwen", archTag: "GDN+QSA+MoE (PLE)",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 30, L_fa: 10, D: 2048, D_ff: 0, H_k: 16, H_v: 32, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 16, H_kv: 2, d_h: 256, f_rope: 0.25, g_q: 2, V: 248320, tie: 2,
+      E: 256, top_k: 8, D_exp: 512, D_sh: 512, L_dense: 0, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "qwen38_flash_next", name: "Qwen/Qwen3.8-Flash-Next", family: "qwen", archTag: "GDN+FA+MoE 512e",
+      max_ctx: 262144, native_dtype: "BF16",
+      L_gdn: 36, L_fa: 12, D: 2560, D_ff: 0, H_k: 16, H_v: 48, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 24, H_kv: 2, d_h: 256, f_rope: 0.25, g_q: 2, V: 248320, tie: 2,
+      E: 512, top_k: 10, D_exp: 640, D_sh: 640, L_dense: 0, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "qwen38_24t", name: "Qwen/Qwen3.8-2.4T-A95B", family: "qwen", archTag: "GDN+FA+MoE 512e",
+      max_ctx: 262144, native_dtype: "FP8",
+      L_gdn: 69, L_fa: 23, D: 8192, D_ff: 0, H_k: 16, H_v: 128, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 64, H_kv: 4, d_h: 256, f_rope: 0.25, g_q: 2, V: 248320, tie: 2,
+      E: 512, top_k: 10, D_exp: 2048, D_sh: 2048, L_dense: 0, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+
+    // --- Grupo 2: DeepSeek (solo V4 / V4.1) [2] ---
+    {
+      id: "deepseek_v41_flash", name: "deepseek-ai/DeepSeek-V4.1-Flash-1214", family: "deepseek", archTag: "CSA2+MLA+Engram 196B",
+      max_ctx: 1048576, native_dtype: "FP8",
+      L_gdn: 0, L_fa: 40, D: 5120, D_ff: 0, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 64, H_kv: 1, d_h: 512, f_rope: 0.125, g_q: 1, V: 129280, tie: 2,
+      E: 384, top_k: 6, D_exp: 2304, D_sh: 2304, L_dense: 0, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 1280, swa_ratio: 0.5, swa_window: 4096, engram_params: 196e9, loop_extra_layers: 0
+    },
+    {
+      id: "deepseek_v4_pro", name: "deepseek-ai/DeepSeek-V4-Pro-0813", family: "deepseek", archTag: "MLA+MoE 384e",
+      max_ctx: 1048576, native_dtype: "FP8",
+      L_gdn: 0, L_fa: 61, D: 7168, D_ff: 18432, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 128, H_kv: 1, d_h: 512, f_rope: 0.125, g_q: 1, V: 129280, tie: 2,
+      E: 384, top_k: 6, D_exp: 3072, D_sh: 3072, L_dense: 3, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 1536, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+
+    // --- Grupo 3: Z.ai / GLM (solo GLM-5.3+ y GLM-5.4) [3] ---
+    {
+      id: "glm54", name: "zai-org/GLM-5.4", family: "glm", archTag: "Loop 78→106L + DSA/MLA",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 78, D: 6144, D_ff: 12288, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 64, H_kv: 64, d_h: 192, f_rope: 0.3333, g_q: 1, V: 154880, tie: 2,
+      E: 256, top_k: 8, D_exp: 2048, D_sh: 2048, L_dense: 3, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 2048, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 28
+    },
+    {
+      id: "glm53_flash", name: "zai-org/GLM-5.3-Flash", family: "glm", archTag: "Híbrido Linear+DSA (mHC)",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 34, L_fa: 11, D: 4096, D_ff: 12288, H_k: 16, H_v: 32, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 64, H_kv: 64, d_h: 192, f_rope: 0.3333, g_q: 1, V: 154880, tie: 2,
+      E: 288, top_k: 8, D_exp: 2048, D_sh: 2048, L_dense: 3, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 1536, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "glm53", name: "zai-org/GLM-5.3", family: "glm", archTag: "DSA + MLA + MoE 256e",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 78, D: 6144, D_ff: 12288, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 64, H_kv: 64, d_h: 192, f_rope: 0.3333, g_q: 1, V: 154880, tie: 2,
+      E: 256, top_k: 8, D_exp: 2048, D_sh: 2048, L_dense: 3, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 2048, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+
+    // --- Grupo 4: Mistral (Dic-2026) [5] ---
+    {
+      id: "devstral_small_2", name: "mistralai/Devstral-Small-2-24B-Instruct-2512", family: "mistral", archTag: "Denso GQA",
+      max_ctx: 393216, native_dtype: "FP8",
+      L_gdn: 0, L_fa: 40, D: 5120, D_ff: 32768, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 32, H_kv: 8, d_h: 128, f_rope: 1.0, g_q: 1, V: 131072, tie: 2,
+      E: 1, top_k: 1, D_exp: 0, D_sh: 0, L_dense: 40, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "devstral_2_123b", name: "mistralai/Devstral-2-123B-Instruct-2512", family: "mistral", archTag: "Denso GQA 123B",
+      max_ctx: 262144, native_dtype: "FP8",
+      L_gdn: 0, L_fa: 88, D: 12288, D_ff: 28672, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 96, H_kv: 8, d_h: 128, f_rope: 1.0, g_q: 1, V: 131072, tie: 2,
+      E: 1, top_k: 1, D_exp: 0, D_sh: 0, L_dense: 88, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "nemochonk_nano", name: "mistralai/NemoChonk-Nano-95B-A7B-Preview", family: "mistral", archTag: "MQA + MoE 512e (95B-A7B)",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 72, D: 3072, D_ff: 12288, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 16, H_kv: 1, d_h: 256, f_rope: 0.5, g_q: 1, V: 262144, tie: 2,
+      E: 512, top_k: 16, D_exp: 256, D_sh: 1024, L_dense: 4, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "nemochonk_flash", name: "mistralai/NemoChonk-Flash-422B-A24B-Preview", family: "mistral", archTag: "MQA + MoE 512e (422B-A24B)",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 92, D: 5632, D_ff: 22528, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 32, H_kv: 1, d_h: 256, f_rope: 0.5, g_q: 1, V: 262144, tie: 2,
+      E: 512, top_k: 14, D_exp: 512, D_sh: 2048, L_dense: 4, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "mistral_large_3", name: "mistralai/Mistral-Large-3-675B-Instruct-2512", family: "mistral", archTag: "MLA + MoE 128e (675B-A41B)",
+      max_ctx: 294912, native_dtype: "FP8",
+      L_gdn: 0, L_fa: 61, D: 7168, D_ff: 16384, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 128, H_kv: 128, d_h: 192, f_rope: 0.3333, g_q: 1, V: 131072, tie: 2,
+      E: 128, top_k: 4, D_exp: 4096, D_sh: 4096, L_dense: 3, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 1536, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+
+    // --- Grupo 5: Moonshot / MiniMax / Google / NVIDIA (Dic-2026) [5] ---
+    {
+      id: "kimi_k31_pro", name: "moonshotai/Kimi-K3.1-Pro", family: "frontier", archTag: "Kimi-Linear+MLA+MoE 896e",
+      max_ctx: 1048576, native_dtype: "FP8",
+      L_gdn: 69, L_fa: 24, D: 7168, D_ff: 33792, H_k: 32, H_v: 64, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 96, H_kv: 96, d_h: 192, f_rope: 0.3333, g_q: 1, V: 163840, tie: 2,
+      E: 896, top_k: 16, D_exp: 3072, D_sh: 6144, L_dense: 1, mlp_mats: 3,
+      native_mla_ckv: 512, mla_q_lora: 1536, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "minimax_m31_flash", name: "MiniMaxAI/MiniMax-M3.1-Flash", family: "frontier", archTag: "GQA + MoE 128e",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 60, D: 6144, D_ff: 3072, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 64, H_kv: 4, d_h: 128, f_rope: 0.5, g_q: 1, V: 200064, tie: 2,
+      E: 128, top_k: 4, D_exp: 3072, D_sh: 3072, L_dense: 0, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "gemma4_26b", name: "google/gemma-4-26B-A4B-it", family: "frontier", archTag: "SWA 5:1 + MoE 128e",
+      max_ctx: 262144, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 30, D: 2816, D_ff: 2112, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 16, H_kv: 8, d_h: 256, f_rope: 1.0, g_q: 1, V: 262144, tie: 1,
+      E: 128, top_k: 8, D_exp: 704, D_sh: 2112, L_dense: 0, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 25/30, swa_window: 1024, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "gemma4_31b", name: "google/gemma-4-31B-it", family: "frontier", archTag: "Denso SWA 5:1",
+      max_ctx: 262144, native_dtype: "BF16",
+      L_gdn: 0, L_fa: 60, D: 5376, D_ff: 21504, H_k: 0, H_v: 0, d_k: 128, d_v: 128, k_conv: 4,
+      H_q: 32, H_kv: 16, d_h: 256, f_rope: 1.0, g_q: 1, V: 262144, tie: 1,
+      E: 1, top_k: 1, D_exp: 0, D_sh: 0, L_dense: 60, mlp_mats: 3,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 50/60, swa_window: 1024, engram_params: 0, loop_extra_layers: 0
+    },
+    {
+      id: "nemotron_cascade3", name: "nvidia/Nemotron-Labs-Cascade-3-30B-A3B", family: "frontier", archTag: "Nemotron-H (Mamba2+MoE)",
+      max_ctx: 1048576, native_dtype: "BF16",
+      L_gdn: 23, L_fa: 6, D: 2688, D_ff: 0, H_k: 16, H_v: 64, d_k: 128, d_v: 64, k_conv: 4,
+      H_q: 32, H_kv: 2, d_h: 128, f_rope: 0.0, g_q: 1, V: 131072, tie: 2,
+      E: 128, top_k: 6, D_exp: 1856, D_sh: 1856, L_dense: 0, L_ffn_override: 23, mlp_mats: 2,
+      native_mla_ckv: 0, mla_q_lora: 0, swa_ratio: 0, swa_window: 0, engram_params: 0, loop_extra_layers: 0
+    }
+  ];
+
+  const EMPIRICAL_STARS = {
+    qwen38_27b: [
+      { label: "Soliton V3 1-GPU (Real)", weightsGB: 12.8049, kl: 0.2329, detail: "12.805 GB pesos | KL=0.233 | top1=71.0% | top5=94.0% | Notch L07 #3994" },
+      { label: "W4A8_CT sin Hadamard (Real)", weightsGB: 18.2482, kl: 0.7502, detail: "18.248 GB pesos | KL=0.750 | W4A8 uniforme sin PESQ/Hadamard + TransMLA 768" },
+      { label: "BF16 Base (Real)", weightsGB: 53.7920, kl: 0.0000, detail: "53.792 GB pesos | Referencia exacta BF16 (26.896B texto)" }
+    ]
+  };
+
+  // =========================================================================
+  // 2. MOTOR MATEMATICO UNIFICADO (EXACTO CONTRA MANIFIESTOS Y DERIVACION)
+  // =========================================================================
+  const K_SENS = { z2: 60.0, z3: 10.2, z4: 1280.0 };
+  const KAPPA_MLA = 2.04;
+  const LN2 = Math.LN2;
+
+  const KV_MODE_SPECS = {
+    bf16: {
+      id: "bf16",
+      shortName: "BF16 (16-bit)",
+      badgeCls: "",
+      usesTransMLA: false,
+      requiresPass2: false,
+      isExperimental: false,
+      isO1: false,
+      nominalComp: "1.0×"
+    },
+    fp8: {
+      id: "fp8",
+      shortName: "FP8 / INT8 (sk18h)",
+      badgeCls: "sky",
+      usesTransMLA: false,
+      requiresPass2: false,
+      isExperimental: false,
+      isO1: false,
+      nominalComp: "2.0×"
+    },
+    pesq: {
+      id: "pesq",
+      shortName: "#1 PESQ (K_rope INT8 + K_nope/V INT4 + VENT=2)",
+      badgeCls: "emerald",
+      usesTransMLA: false,
+      requiresPass2: false,
+      isExperimental: false,
+      isO1: false,
+      nominalComp: "3.34×"
+    },
+    transmla: {
+      id: "transmla",
+      shortName: "#2 PESQ-TransMLA Absorbido (r_knorm + Spectral-Tiered)",
+      badgeCls: "emerald",
+      usesTransMLA: true,
+      requiresPass2: false,
+      isExperimental: false,
+      isO1: false,
+      nominalComp: "5.75×–6.02×"
+    },
+    transmla_swa: {
+      id: "transmla_swa",
+      shortName: "#2 + #6A TransMLA + Zona I SWA (W=4096)",
+      badgeCls: "emerald",
+      usesTransMLA: true,
+      requiresPass2: false,
+      isExperimental: false,
+      isO1: false,
+      nominalComp: "7.31×"
+    },
+    transmla_swa_cla: {
+      id: "transmla_swa_cla",
+      shortName: "#2 + #6A + #6B TransMLA + SWA + CLA (Pass-2)",
+      badgeCls: "amber",
+      usesTransMLA: true,
+      requiresPass2: true,
+      isExperimental: false,
+      isO1: false,
+      nominalComp: "12.04×"
+    },
+    darboux: {
+      id: "darboux",
+      shortName: "#3 + #4 Condensación Darboux O(1) (W=2048+B=4096+M_rad FP32)",
+      badgeCls: "violet",
+      usesTransMLA: true,
+      requiresPass2: false,
+      isExperimental: true,
+      isO1: true,
+      nominalComp: "O(1)"
+    }
+  };
+
+  function normalizeKvMode(cfg) {
+    const raw = cfg && cfg.kvMode != null ? cfg.kvMode : (cfg && cfg.q_kv != null ? cfg.q_kv : "fp8");
+    if (typeof raw === "number") {
+      if (raw >= 16) return "bf16";
+      if (raw >= 8) return "fp8";
+      return "pesq";
+    }
+    const s = String(raw).toLowerCase();
+    if (s === "16" || s === "bf16") return "bf16";
+    if (s === "8" || s === "fp8" || s === "int8") return "fp8";
+    if (s === "4" || s === "pesq") return "pesq";
+    if (KV_MODE_SPECS[s]) return s;
+    return "fp8";
+  }
+
+  function computeKvMetrics(p, cfg, c_kv) {
+    const kvMode = normalizeKvMode(cfg);
+    const spec = KV_MODE_SPECS[kvMode] || KV_MODE_SPECS.fp8;
+    const T_ctx = Math.max(256, cfg.T_ctx || 32768);
+    const B = Math.max(1, cfg.B || 1);
+    const offload = !!cfg.offload;
+
+    if (p.L_fa <= 0) {
+      return {
+        kvMode, spec, kvBytes: 0, M_kv: 0, rawKvBytes: 0,
+        kvCompressionRatio: Infinity, kl_kv_q: 0,
+        bytesPerTokLayerEff: 0, marginalBytesPerCkvTok: 0, fixedBytes: 0
+      };
+    }
+
+    const T_eff_base = effectiveKvTokens(T_ctx, p.swa_ratio, p.swa_window, offload);
+    const rawElems = 2 * p.H_kv * p.d_h;
+    const rawKvBytes = B * p.L_kv_fa * rawElems * T_ctx * 2.0;
+    const nativeMla = p.native_mla_ckv > 0;
+    const d_r = p.d_rope;
+    const d_n = Math.max(0, p.d_h - d_r);
+    const kRopeBytes = p.d_kv_rope_elems * 1.0 + (nativeMla ? 2.0 : p.H_kv * 2.0);
+    const rKnormBytes = nativeMla ? 0.0 : p.H_kv * 2.0;
+
+    let kvBytes = 0;
+    let fixedBytes = 0;
+    let bytesPerTokLayerEff = 0;
+    let marginalBytesPerCkvTok = 0;
+    let kl_kv_q = 0;
+
+    if (kvMode === "bf16") {
+      bytesPerTokLayerEff = p.d_kv_full_elems * 2.0;
+      kvBytes = B * p.L_kv_fa * T_eff_base * bytesPerTokLayerEff;
+      kl_kv_q = 0.0;
+    } else if (kvMode === "fp8") {
+      const scaleBytes = nativeMla ? 4.0 : (p.H_kv * 4.0);
+      bytesPerTokLayerEff = p.d_kv_full_elems * 1.0 + scaleBytes;
+      kvBytes = B * p.L_kv_fa * T_eff_base * bytesPerTokLayerEff;
+      kl_kv_q = 0.004 * (p.L_fa / 16.0);
+    } else if (kvMode === "pesq") {
+      if (nativeMla) {
+        const cDim = p.native_mla_ckv;
+        bytesPerTokLayerEff = kRopeBytes + cDim * 0.5 + Math.ceil(cDim / 64) * 2.0;
+      } else {
+        const g64Scales = p.H_kv * (Math.ceil(d_r / 64) + Math.ceil(d_n / 64) + Math.ceil(p.d_h / 64)) * 2.0;
+        bytesPerTokLayerEff = p.H_kv * (d_r * 1.0 + d_n * 0.5 + p.d_h * 0.5) + g64Scales;
+      }
+      const ventPagesTok = Math.min(T_ctx, 128);
+      const mirrorPerSeq = p.L_kv_fa * ventPagesTok * p.H_kv * (p.d_h + Math.ceil(p.d_h / 64) * 2.0);
+      const mirrorPool = Math.min(T_ctx / 128.0, 1.0) * 0.049727e9 * (p.L_kv_fa / 16.0) * ((p.H_kv * p.d_h) / 1024.0);
+      fixedBytes = Math.max(B * mirrorPerSeq, mirrorPool);
+      kvBytes = B * p.L_kv_fa * T_eff_base * bytesPerTokLayerEff + fixedBytes;
+      kl_kv_q = 0.008 * (p.L_fa / 16.0);
+    } else if (kvMode === "transmla") {
+      const cTop = Math.min(64, c_kv);
+      const cRem = Math.max(0, c_kv - cTop);
+      const cScales = Math.ceil(c_kv / 64) * 2.0;
+      bytesPerTokLayerEff = kRopeBytes + cTop * 1.0 + cRem * 0.5 + cScales + rKnormBytes;
+      marginalBytesPerCkvTok = 0.5 + 2.0 / 64.0;
+      kvBytes = B * p.L_kv_fa * T_eff_base * bytesPerTokLayerEff;
+      kl_kv_q = 0.011 * (p.L_fa / 16.0);
+    } else if (kvMode === "transmla_swa") {
+      const L_tot = p.L_kv_fa;
+      const L_z1 = Math.max(0, Math.round(L_tot * 3 / 16));
+      const L_z3 = Math.max(0, Math.round(L_tot * 3 / 16));
+      const L_z2 = Math.max(0, L_tot - L_z1 - L_z3);
+      const cScales = Math.ceil(c_kv / 64) * 2.0;
+      const bInt4 = kRopeBytes + c_kv * 0.5 + cScales + rKnormBytes;
+      const cTop = Math.min(64, c_kv);
+      const bTiered = kRopeBytes + cTop * 1.0 + Math.max(0, c_kv - cTop) * 0.5 + cScales + rKnormBytes;
+      const T_z1 = Math.min(T_eff_base, 4096);
+      kvBytes = B * (L_z1 * T_z1 * bInt4 + L_z2 * T_eff_base * bInt4 + L_z3 * T_eff_base * bTiered);
+      bytesPerTokLayerEff = (T_eff_base > 0 && L_tot > 0) ? (kvBytes / (B * L_tot * T_eff_base)) : bInt4;
+      marginalBytesPerCkvTok = ((L_z2 + L_z3) / Math.max(1, L_tot)) * (0.5 + 2.0 / 64.0);
+      kl_kv_q = 0.014 * (p.L_fa / 16.0);
+    } else if (kvMode === "transmla_swa_cla") {
+      const L_tot = p.L_kv_fa;
+      const L_z1 = Math.max(0, Math.round(L_tot * 3 / 16));
+      const L_z3 = Math.max(0, Math.round(L_tot * 3 / 16));
+      const L_z2 = Math.max(0, L_tot - L_z1 - L_z3);
+      const L_z2_leaders = Math.ceil(L_z2 / 2);
+      const cZ2 = Math.max(128, Math.round((c_kv * 2 / 3) / 64) * 64);
+      const bZ1 = kRopeBytes + cZ2 * 0.5 + Math.ceil(cZ2 / 64) * 2.0 + rKnormBytes + 8.0;
+      const bZ2Leader = kRopeBytes + cZ2 * 0.5 + Math.ceil(cZ2 / 64) * 2.0 + 2.0 * rKnormBytes + 8.0;
+      const cTopZ3 = Math.min(c_kv, Math.round(c_kv * 0.5));
+      const bZ3 = kRopeBytes + cTopZ3 * 1.0 + Math.max(0, c_kv - cTopZ3) * 0.5 + Math.ceil(c_kv / 64) * 2.0 + rKnormBytes;
+      const T_z1 = Math.min(T_eff_base, 4096);
+      kvBytes = B * (L_z1 * T_z1 * bZ1 + L_z2_leaders * T_eff_base * bZ2Leader + L_z3 * T_eff_base * bZ3);
+      bytesPerTokLayerEff = (T_eff_base > 0 && L_tot > 0) ? (kvBytes / (B * L_tot * T_eff_base)) : bZ2Leader;
+      marginalBytesPerCkvTok = ((L_z2_leaders * (2 / 3) + L_z3 * 0.75) / Math.max(1, L_tot)) * (0.5 + 2.0 / 64.0);
+      kl_kv_q = 0.024 * (p.L_fa / 16.0);
+    } else if (kvMode === "darboux") {
+      const slotCap = Math.min(T_ctx, 2048 + 4096);
+      const cTop = Math.min(64, c_kv);
+      const bSlot = kRopeBytes + cTop * 1.0 + Math.max(0, c_kv - cTop) * 0.5 + Math.ceil(c_kv / 64) * 2.0 + rKnormBytes + 8.0;
+      const slotsBytes = B * p.L_kv_fa * slotCap * bSlot;
+      const dPhi = 256;
+      const mRadBytes = B * p.L_kv_fa * p.H_kv * (p.d_h * dPhi * 4.0 + dPhi * 4.0 + Math.max(64, d_n) * 4.0 + 24.0);
+      fixedBytes = slotsBytes + mRadBytes;
+      kvBytes = fixedBytes;
+      bytesPerTokLayerEff = (T_ctx > 0) ? (kvBytes / (B * p.L_kv_fa * T_ctx)) : bSlot;
+      marginalBytesPerCkvTok = (slotCap / Math.max(1, T_ctx)) * (0.5 + 2.0 / 64.0);
+      const baseQ = 0.011 * (p.L_fa / 16.0);
+      const evictKL = T_ctx > 6144 ? (0.022 * Math.log2(T_ctx / 6144.0) * (p.L_fa / 16.0)) : 0.0;
+      kl_kv_q = baseQ + evictKL;
+    }
+
+    const M_kv = kvBytes / 1e9;
+    const kvCompressionRatio = (kvBytes > 0 && rawKvBytes > 0) ? (rawKvBytes / kvBytes) : 1.0;
+
+    return {
+      kvMode, spec, kvBytes, M_kv, rawKvBytes,
+      kvCompressionRatio, kl_kv_q,
+      bytesPerTokLayerEff, marginalBytesPerCkvTok, fixedBytes
+    };
+  }
+
+  function computeArchitectureParams(a) {
+    const L_gdn = Math.max(0, Math.round(a.L_gdn || 0));
+    const L_fa = Math.max(0, Math.round(a.L_fa || 0));
+    const L = Math.max(1, L_gdn + L_fa);
+    const loop_extra_layers = Math.max(0, Math.round(a.loop_extra_layers || 0));
+    const L_kv_fa = L_fa + loop_extra_layers;
+    const D = Math.max(256, Math.round(a.D || 1024));
+    const D_ff = Math.max(0, Math.round(a.D_ff || 0));
+    const H_k = Math.max(0, Math.round(a.H_k || 0));
+    const H_v = Math.max(0, Math.round(a.H_v || 0));
+    const d_k = Math.max(16, Math.round(a.d_k || 128));
+    const d_v = Math.max(16, Math.round(a.d_v || d_k));
+    const k_conv = Math.max(1, Math.round(a.k_conv || 4));
+    const H_q = Math.max(1, Math.round(a.H_q || 8));
+    const H_kv = Math.max(1, Math.round(a.H_kv || 2));
+    const d_h = Math.max(32, Math.round(a.d_h || 128));
+    const f_rope = Math.min(1, Math.max(0, Number(a.f_rope ?? 0.25)));
+    const g_q = a.g_q || 1;
+    const V = Math.max(1000, Math.round(a.V || 128000));
+    const tie = a.tie === 1 ? 1 : 2;
+    const mlp_mats = a.mlp_mats || 3;
+    const E = Math.max(1, Math.round(a.E || 1));
+    const top_k = Math.min(E, Math.max(1, Math.round(a.top_k || 1)));
+    const D_exp = Math.max(0, Math.round(a.D_exp || 0));
+    const D_sh = Math.max(0, Math.round(a.D_sh || 0));
+    const L_ffn_total = a.L_ffn_override != null ? a.L_ffn_override : L;
+    const isMoE = E > 1 && D_exp > 0;
+    const L_dense = isMoE ? Math.min(L_ffn_total, Math.max(0, Math.round(a.L_dense || 0))) : L_ffn_total;
+    const L_moe = isMoE ? Math.max(0, L_ffn_total - L_dense) : 0;
+    const native_mla_ckv = Math.max(0, Math.round(a.native_mla_ckv || 0));
+    const mla_q_lora = Math.max(0, Math.round(a.mla_q_lora || 0));
+    const swa_ratio = Math.min(1, Math.max(0, Number(a.swa_ratio || 0)));
+    const swa_window = Math.max(0, Math.round(a.swa_window || 0));
+    const engram_params = Math.max(0, Number(a.engram_params || 0));
+    const max_ctx = Math.max(4096, Math.round(a.max_ctx || 262144));
+    const hf_safetensors_total = Math.max(0, Number(a.hf_safetensors_total || 0));
+
+    const gdn_qkv_dim = L_gdn > 0 ? (2 * H_k * d_k + H_v * d_v) : 0;
+    const gdn_v_dim = L_gdn > 0 ? (H_v * d_v) : 0;
+
+    const d_rope = native_mla_ckv > 0 ? (a.mla_d_rope || 64) : Math.round(f_rope * d_h);
+    const d_nope = native_mla_ckv > 0 ? (a.mla_d_nope || 128) : (d_h - d_rope);
+    const d_v_fa = native_mla_ckv > 0 ? (a.mla_d_v || 128) : d_h;
+
+    let N1_fp32 = D + 2 * L * D;
+    let N1_ab = 0;
+    let N1_rope = 0;
+    let N1_rope_rows_total = 0;
+    let N2_gdn = 0;
+    let N2_fa = 0;
+
+    if (L_gdn > 0) {
+      N1_fp32 += L_gdn * (2 * H_v + d_v + gdn_qkv_dim * k_conv);
+      N1_ab += L_gdn * (2 * H_v * D);
+      N2_gdn = L_gdn * D * (gdn_qkv_dim + 2 * gdn_v_dim);
+    }
+
+    let d_kv_full_elems = 0;
+    let d_kv_nope_max = 0;
+    let d_kv_rope_elems = 0;
+
+    if (L_fa > 0) {
+      N1_fp32 += L_fa * (2 * d_h);
+      if (native_mla_ckv > 0) {
+        const q_params = mla_q_lora > 0
+          ? (D * mla_q_lora + mla_q_lora * H_q * (d_nope + d_rope))
+          : (D * H_q * (d_nope + d_rope));
+        const kv_a_params = D * (native_mla_ckv + d_rope);
+        const kv_b_params = native_mla_ckv * H_q * (d_nope + d_v_fa);
+        const o_params = D * H_q * d_v_fa;
+        const rope_in_layer = (mla_q_lora > 0 ? mla_q_lora : D) * (H_q * d_rope) + D * d_rope;
+        N1_rope += L_fa * rope_in_layer;
+        N1_rope_rows_total += L_fa * (H_q * d_rope + d_rope);
+        N2_fa = L_fa * (q_params + kv_a_params + kv_b_params + o_params - rope_in_layer);
+        d_kv_nope_max = native_mla_ckv;
+        d_kv_rope_elems = d_rope;
+        d_kv_full_elems = native_mla_ckv + d_rope;
+      } else {
+        const fa_q_out = g_q * H_q * d_h;
+        const fa_kv_out = H_kv * d_h;
+        const fa_rope_rows = (H_q + H_kv) * d_rope;
+        const fa_nope_rows = (fa_q_out + 2 * fa_kv_out) - fa_rope_rows;
+        N1_rope += L_fa * fa_rope_rows * D;
+        N1_rope_rows_total += L_fa * fa_rope_rows;
+        N2_fa = L_fa * D * (fa_nope_rows + H_q * d_h);
+        const eff_rope_keep = f_rope > 0.5 ? Math.round(0.25 * d_h) : d_rope;
+        d_kv_rope_elems = H_kv * eff_rope_keep;
+        d_kv_full_elems = 2 * H_kv * d_h;
+        d_kv_nope_max = Math.max(64, d_kv_full_elems - d_kv_rope_elems);
+      }
+    }
+
+    const N1_router = L_moe * D * E;
+    N1_ab += N1_router;
+
+    const N3_dense = L_dense * mlp_mats * D * D_ff;
+    const N3_moe_total = L_moe * mlp_mats * D * (E * D_exp + D_sh);
+    const N3_moe_active = L_moe * mlp_mats * D * (top_k * D_exp + D_sh);
+    let N3 = N3_dense + N3_moe_total;
+    let N3_active = N3_dense + N3_moe_active;
+
+    const N4 = tie * V * D;
+    const N1 = N1_fp32 + N1_ab + N1_rope;
+    const N2 = N2_gdn + N2_fa;
+    const formulaParams = N1 + N2 + N3 + N4;
+
+    // Exact anchoring to HuggingFace safetensors.total (captures PLE/Vision/mHC/Engram/extra heads without underestimating)
+    let anchoredDelta = 0;
+    let totalParams = formulaParams;
+    let activeParams = N1 + N2 + N3_active + N4;
+    if (hf_safetensors_total > 0) {
+      const targetBackbone = Math.max(0, hf_safetensors_total - engram_params);
+      if (targetBackbone > formulaParams) {
+        anchoredDelta = targetBackbone - formulaParams;
+        N3 += anchoredDelta;
+        totalParams = targetBackbone;
+        activeParams = Math.min(totalParams, activeParams + anchoredDelta * (isMoE ? 0.15 : 1.0));
+      } else if (targetBackbone > 0 && targetBackbone < formulaParams) {
+        const scaleZ3 = Math.max(0.05, (targetBackbone - N1 - N2 - N4) / Math.max(1, N3));
+        N3 = Math.max(0, N3 * scaleZ3);
+        N3_active = Math.max(0, N3_active * scaleZ3);
+        totalParams = N1 + N2 + N3 + N4;
+        activeParams = N1 + N2 + N3_active + N4;
+      }
+    }
+
+    const moeActiveFrac = N3 > 0 ? Math.min(1.0, N3_active / N3) : 1.0;
+
+    return {
+      L_gdn, L_fa, L, L_kv_fa, loop_extra_layers, max_ctx,
+      D, D_ff, H_k, H_v, d_k, d_v, k_conv, H_q, H_kv, d_h, f_rope, g_q, V, tie,
+      E, top_k, D_exp, D_sh, L_dense, L_moe, isMoE, mlp_mats,
+      native_mla_ckv, swa_ratio, swa_window, engram_params,
+      hf_safetensors_total, anchoredDelta,
+      gdn_qkv_dim, gdn_v_dim, d_rope, d_kv_full_elems, d_kv_nope_max, d_kv_rope_elems,
+      N1, N1_fp32, N1_ab, N1_rope, N1_rope_rows_total,
+      N2, N2_gdn, N2_fa, N3, N3_active, N4,
+      totalParams, activeParams, moeActiveFrac
+    };
+  }
+
+  function effectiveBpw(b, isVocab, D_in, svd32Active, D_ff_eff) {
+    if (b >= 15.95) return 16.0;
+    if (isVocab && Math.abs(b - 8.0) < 0.05) return 8.0 + 16.0 / Math.max(256, D_in);
+    let bEff = b + 16.0 / 64.0;
+    if (b >= 7.95 && b < 15.95) {
+      const pc = 8.0 + 16.0 / Math.max(256, D_in);
+      bEff = pc + (b - 8.0) * (16.0 - pc) / 8.0;
+    }
+    if (svd32Active && b < 3.5) {
+      const r = 32;
+      const d2 = Math.max(512, D_ff_eff || D_in * 3);
+      const svdOverhead = (16.0 * r * (D_in + d2)) / (D_in * d2);
+      const blend = Math.min(1.0, Math.max(0.0, (3.5 - b) / 1.0));
+      bEff += svdOverhead * blend;
+    }
+    return bEff;
+  }
+
+  function mlaTailEnergy(u) {
+    if (u >= 0.9999) return 0.0;
+    const uc = Math.max(0.02, Math.min(0.9999, u));
+    return Math.pow(1.0 - uc, 1.5) * Math.exp(-9.8 * uc);
+  }
+
+  function mlaTailEnergyDeriv(u) {
+    if (u >= 0.9999) return 0.0;
+    const uc = Math.max(0.02, Math.min(0.9999, u));
+    const e = Math.exp(-9.8 * uc);
+    return (-1.5 * Math.pow(1.0 - uc, 0.5) - 9.8 * Math.pow(1.0 - uc, 1.5)) * e;
+  }
+
+  function effectiveKvTokens(T_ctx, swa_ratio, swa_window, offload) {
+    const T_global = offload
+      ? (Math.min(T_ctx, 4096) + Math.max(0, T_ctx - 4096) / 3.88)
+      : T_ctx;
+    if (swa_ratio <= 0 || swa_window <= 0) return T_global;
+    const T_swa = Math.min(T_ctx, swa_window);
+    return (1.0 - swa_ratio) * T_global + swa_ratio * T_swa;
+  }
+
+  function evaluateConfig(arch, cfg) {
+    const p = computeArchitectureParams(arch);
+    const b2 = Math.min(16, Math.max(3, cfg.b2));
+    const b3 = Math.min(16, Math.max(2, cfg.b3));
+    const b4 = Math.min(16, Math.max(4, cfg.b4));
+    const T_ctx = Math.max(256, cfg.T_ctx || 32768);
+    const B = Math.max(1, cfg.B || 1);
+    const kvMode = normalizeKvMode(cfg);
+    const kvSpec = KV_MODE_SPECS[kvMode] || KV_MODE_SPECS.fp8;
+    const TP = Math.max(1, cfg.TP || 1);
+    const soliton = cfg.soliton !== false;
+    const pesq = cfg.pesq !== false;
+    const offload = !!cfg.offload;
+    const engramOffload = cfg.engramOffload !== false;
+    const gdnFP32 = cfg.gdnFP32 !== false;
+
+    const ckvMax = Math.max(64, p.d_kv_nope_max || 512);
+    const defaultTransMlaCkv = p.native_mla_ckv > 0 ? ckvMax : Math.min(ckvMax, 768);
+    const c_kv = p.L_fa > 0
+      ? (kvSpec.usesTransMLA
+        ? Math.min(ckvMax, Math.max(Math.min(128, ckvMax), cfg.c_kv || defaultTransMlaCkv))
+        : ckvMax)
+      : 0;
+
+    let N1_rope_active = pesq ? p.N1_rope : 0;
+    let N2_eff = p.N2 + (pesq ? 0 : p.N1_rope);
+
+    if (p.L_fa > 0 && kvSpec.usesTransMLA && p.native_mla_ckv === 0 && c_kv < ckvMax) {
+      const deltaMla = p.L_fa * (c_kv * (p.D + ckvMax) - ckvMax * p.D);
+      N2_eff = Math.max(p.N2 * 0.5, N2_eff + deltaMla);
+    }
+
+    const Z1_bytes = p.N1_fp32 * 4.0
+      + p.N1_ab * 2.0
+      + (pesq ? (N1_rope_active * 1.0 + p.N1_rope_rows_total * 2.0) : 0);
+
+    const b2_eff = effectiveBpw(b2, false, p.D, false, 0);
+    const D_ff_ref = p.isMoE ? Math.max(512, p.D_exp) : Math.max(512, p.D_ff);
+    const b3_eff = effectiveBpw(b3, false, p.D, soliton, D_ff_ref);
+    const b4_eff = effectiveBpw(b4, true, p.D, false, 0);
+
+    const M_Z1 = Z1_bytes / 1e9;
+    const M_Z2 = (N2_eff * b2_eff / 8.0) / 1e9;
+    const M_Z3 = (p.N3 * b3_eff / 8.0) / 1e9;
+    const M_Z4 = (p.N4 * b4_eff / 8.0) / 1e9;
+
+    const M_engram_host = p.engram_params > 0 ? (p.engram_params * (Math.min(8, b4) / 8.0) / 1e9) : 0;
+    const M_engram_vram = (p.engram_params > 0 && !engramOffload) ? M_engram_host : 0;
+
+    const M_weights = M_Z1 + M_Z2 + M_Z3 + M_Z4 + M_engram_vram;
+
+    const gdnBytesPerElem = gdnFP32 ? 4.0 : 2.0;
+    const M_gdn = p.L_gdn > 0
+      ? (B * p.L_gdn * p.H_v * p.d_k * p.d_v * gdnBytesPerElem) / 1e9
+      : 0;
+
+    const kvRes = computeKvMetrics(p, Object.assign({}, cfg, { kvMode }), c_kv);
+    const M_kv = kvRes.M_kv;
+    const kvCompressionRatio = kvRes.kvCompressionRatio;
+
+    const perGpuOverhead = 0.35 + 0.80 * Math.min(1.6, p.D / 5120.0);
+    const actWorkspace = 0.12 * (p.D / 5120.0) * Math.sqrt(B);
+    const M_overhead = TP * perGpuOverhead + actWorkspace;
+
+    const M_total = M_weights + M_gdn + M_kv + M_overhead;
+    const M_per_gpu = (M_weights + M_gdn + M_kv) / TP + perGpuOverhead + actWorkspace / Math.sqrt(TP);
+
+    const scaleFactor = Math.pow(26.896e9 / Math.max(0.5e9, p.totalParams), 0.15);
+    const c_rot = soliton ? 1.0 : 4.0;
+    const moeFactor = p.isMoE ? (0.72 + 0.28 * p.moeActiveFrac) : 1.0;
+
+    const qFactor = (b) => (b >= 15.95 ? 0.0 : Math.pow(2.0, -2.0 * b));
+    const kl_z2 = scaleFactor * (p.N2 / p.totalParams) * K_SENS.z2 * c_rot * qFactor(b2);
+    const kl_z3 = scaleFactor * (p.N3 / p.totalParams) * K_SENS.z3 * moeFactor * c_rot * qFactor(b3);
+    const kl_z4 = scaleFactor * (p.N4 / p.totalParams) * K_SENS.z4 * c_rot * qFactor(b4);
+
+    const u_mla = (kvSpec.usesTransMLA && ckvMax > 0) ? (c_kv / ckvMax) : 1.0;
+    const kl_mla = (p.L_fa > 0 && kvSpec.usesTransMLA) ? (KAPPA_MLA * (p.L_fa / 6.0) * mlaTailEnergy(u_mla)) : 0.0;
+
+    const kl_kv_q = kvRes.kl_kv_q;
+
+    const kl_no_pesq = (!pesq && p.L_fa > 0 && b2 < 8.0)
+      ? (0.14 * (p.L_fa / 16.0) * Math.pow(2.0, -2.0 * (b2 - 4.0)))
+      : 0.0;
+
+    let kl_gdn_cliff = 0.0;
+    if (!gdnFP32 && p.L_gdn > 0) {
+      if (T_ctx <= 1419.2) kl_gdn_cliff = 0.005 * (T_ctx / 1419.2);
+      else kl_gdn_cliff = 0.005 + 0.85 * Math.log(T_ctx / 1419.2);
+    }
+
+    const kl_total = kl_z2 + kl_z3 + kl_z4 + kl_mla + kl_kv_q + kl_no_pesq + kl_gdn_cliff;
+    const qualPct = 100.0 * Math.exp(-kl_total);
+    const effBpwTotal = ((M_weights - M_engram_vram) * 1e9 * 8.0) / Math.max(1, p.totalParams);
+    const bf16WeightsGB = (p.totalParams * 2.0) / 1e9;
+
+    return {
+      params: p,
+      kvMode, kvSpec,
+      kvBytesPerTokLayerEff: kvRes.bytesPerTokLayerEff,
+      kvFixedBytes: kvRes.fixedBytes,
+      b2, b3, b4, c_kv, ckvMax,
+      b2_eff, b3_eff, b4_eff, effBpwTotal,
+      M_Z1, M_Z2, M_Z3, M_Z4, M_engram_vram, M_engram_host, M_weights, M_gdn, M_kv, M_overhead, M_total, M_per_gpu,
+      bf16WeightsGB, kvCompressionRatio,
+      kl_z2, kl_z3, kl_z4, kl_mla, kl_kv_q, kl_no_pesq, kl_gdn_cliff, kl_total, qualPct
+    };
+  }
+
+  function solveKKTForLambda(arch, envCfg, lambda) {
+    const p = computeArchitectureParams(arch);
+    const soliton = envCfg.soliton !== false;
+    const scaleFactor = Math.pow(26.896e9 / Math.max(0.5e9, p.totalParams), 0.15);
+    const c_rot = soliton ? 1.0 : 4.0;
+    const moeFactor = p.isMoE ? (0.72 + 0.28 * p.moeActiveFrac) : 1.0;
+
+    const factor = (16e9 * LN2 * scaleFactor * c_rot) / (Math.max(1e-9, lambda) * p.totalParams);
+    const b2 = Math.min(16.0, Math.max(3.0, 0.5 * Math.log2(Math.max(1e-12, factor * K_SENS.z2))));
+    const b3 = Math.min(16.0, Math.max(2.0, 0.5 * Math.log2(Math.max(1e-12, factor * K_SENS.z3 * moeFactor))));
+    const b4 = Math.min(16.0, Math.max(4.0, 0.5 * Math.log2(Math.max(1e-12, factor * K_SENS.z4))));
+
+    const ckvMax = Math.max(64, p.d_kv_nope_max || 512);
+    const kvMode = normalizeKvMode(envCfg);
+    const kvSpec = KV_MODE_SPECS[kvMode] || KV_MODE_SPECS.fp8;
+    let c_kv = ckvMax;
+    if (p.L_fa > 0 && kvSpec.usesTransMLA) {
+      const T_eff = effectiveKvTokens(envCfg.T_ctx || 32768, p.swa_ratio, p.swa_window, !!envCfg.offload);
+      const B = Math.max(1, envCfg.B || 1);
+      const probeKv = computeKvMetrics(p, Object.assign({}, envCfg, { kvMode }), Math.min(ckvMax, 768));
+      const margB = Math.max(0.01, probeKv.marginalBytesPerCkvTok);
+      const rhs = lambda * (B * (p.L_kv_fa / p.L_fa) * T_eff * margB) / 1e9;
+      const coeff = KAPPA_MLA / (6.0 * ckvMax);
+      let lo = Math.min(0.95, 128.0 / ckvMax);
+      let hi = 1.0;
+      if (-mlaTailEnergyDeriv(lo) * coeff <= rhs) {
+        c_kv = Math.round(lo * ckvMax);
+      } else if (-mlaTailEnergyDeriv(0.995) * coeff >= rhs) {
+        c_kv = ckvMax;
+      } else {
+        for (let it = 0; it < 28; it++) {
+          const mid = 0.5 * (lo + hi);
+          const lhs = -mlaTailEnergyDeriv(mid) * coeff;
+          if (lhs > rhs) lo = mid; else hi = mid;
+        }
+        c_kv = Math.min(ckvMax, Math.max(Math.min(128, ckvMax), Math.round(0.5 * (lo + hi) * ckvMax / 32) * 32));
+      }
+    }
+
+    const res = evaluateConfig(arch, Object.assign({}, envCfg, { b2, b3, b4, c_kv }));
+    res.lambda = lambda;
+    return res;
+  }
+
+  function solveParetoKnee(arch, envCfg) {
+    const p = computeArchitectureParams(arch);
+    const bf16GB = (p.totalParams * 2.0) / 1e9;
+    const M_scale = Math.max(0.5, 0.25 * bf16GB);
+    const lambda_knee = 1.0 / (Math.SQRT2 * M_scale);
+    return solveKKTForLambda(arch, envCfg, lambda_knee);
+  }
+
+  function solveKKTForTargetKL(arch, envCfg, targetKL) {
+    let lo = -7.0, hi = 4.0;
+    for (let it = 0; it < 38; it++) {
+      const mid = 0.5 * (lo + hi);
+      const r = solveKKTForLambda(arch, envCfg, Math.pow(10, mid));
+      if (r.kl_total < targetKL) lo = mid; else hi = mid;
+    }
+    return solveKKTForLambda(arch, envCfg, Math.pow(10, 0.5 * (lo + hi)));
+  }
+
+  function solveKKTForTargetVRAM(arch, envCfg, targetVRAM) {
+    let lo = -7.0, hi = 4.0;
+    for (let it = 0; it < 38; it++) {
+      const mid = 0.5 * (lo + hi);
+      const r = solveKKTForLambda(arch, envCfg, Math.pow(10, mid));
+      if (r.M_total > targetVRAM) lo = mid; else hi = mid;
+    }
+    return solveKKTForLambda(arch, envCfg, Math.pow(10, 0.5 * (lo + hi)));
+  }
+
+  function buildParetoCurve(arch, envCfg, nPoints) {
+    const N = nPoints || 72;
+    const pts = [];
+    const p = computeArchitectureParams(arch);
+    const bf16GB = (p.totalParams * 2.0) / 1e9;
+    const logMin = Math.log10(0.002 / Math.max(0.5, bf16GB / 10));
+    const logMax = Math.log10(25.0 / Math.max(0.5, bf16GB / 10));
+    for (let i = 0; i < N; i++) {
+      const t = i / (N - 1);
+      const lam = Math.pow(10, logMax - t * (logMax - logMin));
+      pts.push(solveKKTForLambda(arch, envCfg, lam));
+    }
+    pts.sort((a, b) => a.M_total - b.M_total);
+    return pts;
+  }
+
+  function recommendHardware(totalGB) {
+    if (totalGB <= 8.0)   return { label: "Edge / 8 GB", cls: "hw-edge", cap: 8, rank: 1 };
+    if (totalGB <= 23.2)  return { label: "1× RTX 3090 (24 GB)", cls: "hw-1x", cap: 24, rank: 2 };
+    if (totalGB <= 46.5)  return { label: "2× RTX 3090 (48 GB)", cls: "hw-2x", cap: 48, rank: 3 };
+    if (totalGB <= 93.0)  return { label: "4× RTX 3090 (96 GB)", cls: "hw-4x", cap: 96, rank: 4 };
+    if (totalGB <= 620)   return { label: "8× H100 (640 GB)", cls: "hw-8x", cap: 640, rank: 5 };
+    return { label: "Multi-Nodo H100/B200", cls: "hw-cluster", cap: 1280, rank: 6 };
+  }
+
+  function computeMarginalSensitivities(arch, curCfg, curRes) {
+    const items = [];
+    const addProbe = (name, actionDesc, altCfg, dangerNote) => {
+      const alt = evaluateConfig(arch, Object.assign({}, curCfg, altCfg));
+      const dGB = curRes.M_total - alt.M_total;
+      const dKL = alt.kl_total - curRes.kl_total;
+      if (dGB <= 1e-4) return;
+      const costPerGB = Math.max(0, dKL) / dGB;
+      const gbPer001Nat = costPerGB > 1e-6 ? (0.01 / costPerGB) : (dGB * 100);
+      items.push({ name, actionDesc, dGB, dKL, costPerGB, gbPer001Nat, dangerNote });
+    };
+
+    if (curRes.b3 > 2.25) addProbe("Zona 3 (MLP / MoE) −0.5 b", `${curRes.b3.toFixed(2)}b → ${(curRes.b3-0.5).toFixed(2)}b`, { b3: Math.max(2, curRes.b3 - 0.5) });
+    if (curRes.b2 > 3.25) addProbe("Zona 2 (Mixers) −0.5 b", `${curRes.b2.toFixed(2)}b → ${(curRes.b2-0.5).toFixed(2)}b`, { b2: Math.max(3, curRes.b2 - 0.5) });
+    if (curRes.b4 > 4.5)  addProbe("Zona 4 (Vocab) −1.0 b", `${curRes.b4.toFixed(1)}b → ${(curRes.b4-1).toFixed(1)}b`, { b4: Math.max(4, curRes.b4 - 1) });
+    if (curRes.params.L_fa > 0 && curRes.kvSpec && curRes.kvSpec.usesTransMLA && curRes.c_kv > 256) {
+      const nextCkv = Math.max(128, Math.round((curRes.c_kv * 0.75) / 64) * 64);
+      if (nextCkv < curRes.c_kv) addProbe("TransMLA c_kv −25%", `${curRes.c_kv} → ${nextCkv}`, { c_kv: nextCkv });
+    }
+    const kvLadder = ["bf16", "fp8", "pesq", "transmla", "transmla_swa", "transmla_swa_cla", "darboux"];
+    const curKvIdx = kvLadder.indexOf(normalizeKvMode(curCfg));
+    if (curRes.params.L_fa > 0 && curKvIdx >= 0 && curKvIdx < kvLadder.length - 1) {
+      const nextMode = kvLadder[curKvIdx + 1];
+      const nextSpec = KV_MODE_SPECS[nextMode];
+      addProbe(`KV → ${nextSpec.shortName}`, `${curRes.kvSpec.nominalComp} → ${nextSpec.nominalComp}`, { kvMode: nextMode });
+    }
+    if (curRes.params.L_fa > 0 && !curCfg.offload && (curCfg.T_ctx || 32768) > 8192) {
+      addProbe("L2 Hadamard RAM Offload", "Activar 3.88× en KV frío", { offload: true });
+    }
+    if (curRes.params.engram_params > 0 && curCfg.engramOffload === false) {
+      addProbe("Offload Engram → RAM/NVMe", "Libera tabla sparse de VRAM", { engramOffload: true });
+    }
+    if (curRes.params.L_gdn > 0 && curCfg.gdnFP32 !== false) {
+      addProbe("GDN FP32 → FP16 (NO RECOMENDADO)", "Acantilado >1,419 tok", { gdnFP32: false }, true);
+    }
+
+    items.sort((a, b) => a.costPerGB - b.costPerGB);
+    return items;
+  }
+
+  // =========================================================================
+  // 2B. PARSER UNIVERSAL 2026 (HF LIVE + CONFIG.JSON + MISTRAL PARAMS.JSON)
+  // =========================================================================
+  function detectNativeDtype(cfg, apiMeta) {
+    const qcfg = (cfg && cfg.quantization_config) || (apiMeta && apiMeta.config && apiMeta.config.quantization_config);
+    if (qcfg && qcfg.quant_method) {
+      const qm = String(qcfg.quant_method).toUpperCase();
+      if (qm.includes("MXFP8")) return "MXFP8";
+      if (qm.includes("FP8")) return "FP8";
+      if (qm.includes("MXFP4") || qm.includes("FP4")) return "FP4";
+      return qm;
+    }
+    const paramsMap = apiMeta && apiMeta.safetensors && apiMeta.safetensors.parameters;
+    if (paramsMap && typeof paramsMap === "object") {
+      let bestK = "", bestV = -1;
+      for (const [k, v] of Object.entries(paramsMap)) {
+        if (Number(v) > bestV) { bestV = Number(v); bestK = k; }
+      }
+      if (bestK) {
+        const up = bestK.toUpperCase();
+        if (up === "F8_E4M3" || up === "FP8") return "FP8";
+        if (up === "BF16") return "BF16";
+        if (up === "F16") return "FP16";
+        if (up === "U8" || up === "I8") return "INT8/FP8";
+        return up;
+      }
+    }
+    const td = cfg && (cfg.torch_dtype || cfg.dtype || (cfg.text_config && (cfg.text_config.torch_dtype || cfg.text_config.dtype)));
+    if (td) return String(td).replace("bfloat16", "BF16").replace("float16", "FP16").toUpperCase();
+    return "BF16";
+  }
+
+  function parseHFModelConfig(rawObj, apiMeta) {
+    if (!rawObj || typeof rawObj !== "object") throw new Error("JSON raíz inválido");
+    const tc = (rawObj.text_config && typeof rawObj.text_config === "object")
+      ? rawObj.text_config
+      : ((rawObj.language_config && typeof rawObj.language_config === "object") ? rawObj.language_config : rawObj);
+
+    const D = Number(tc.hidden_size || tc.dim || tc.n_embd || 0);
+    const L_tot = Number(tc.num_hidden_layers || tc.n_layers || tc.num_layers || 0);
+    if (!D || !L_tot) throw new Error("Faltan hidden_size/dim o num_hidden_layers/n_layers en el JSON");
+
+    // Layer types decomposition
+    let L_gdn = 0, L_fa = 0, swaCount = 0;
+    let L_ffn_override = null;
+    if (typeof tc.hybrid_override_pattern === "string" && tc.hybrid_override_pattern.length > 0) {
+      let mCnt = 0, aCnt = 0, ffnCnt = 0;
+      for (const ch of tc.hybrid_override_pattern) {
+        if (ch === "M") mCnt++;
+        else if (ch === "*") aCnt++;
+        else if (ch === "E" || ch === "-") ffnCnt++;
+      }
+      L_gdn = mCnt; L_fa = Math.max(1, aCnt);
+      if (ffnCnt > 0) L_ffn_override = ffnCnt;
+    } else if (Array.isArray(tc.layer_types) && tc.layer_types.length > 0) {
+      for (const lt of tc.layer_types) {
+        const s = String(lt).toLowerCase();
+        if (s.includes("linear") || s.includes("mamba") || s.includes("gdn") || s.includes("ssm")) L_gdn++;
+        else {
+          L_fa++;
+          if (s.includes("sliding") || s.includes("swa") || s.includes("local") || s.includes("chunk")) swaCount++;
+        }
+      }
+    } else if (tc.full_attention_interval && Number(tc.full_attention_interval) > 1 && (tc.linear_num_value_heads || tc.mamba_num_heads)) {
+      const iv = Number(tc.full_attention_interval);
+      L_fa = Math.floor(L_tot / iv);
+      L_gdn = L_tot - L_fa;
+    } else {
+      L_fa = L_tot;
+    }
+
+    const H_q = Number(tc.num_attention_heads || tc.n_heads || Math.max(8, Math.round(D / 128)));
+    const H_kv = Number(tc.num_key_value_heads || tc.n_kv_heads || H_q);
+    const d_h = Number(tc.head_dim || (tc.qk_nope_head_dim && tc.qk_rope_head_dim ? (Number(tc.qk_nope_head_dim) + Number(tc.qk_rope_head_dim)) : Math.round(D / H_q)));
+    const V = Number(tc.vocab_size || 128000);
+    const tie = (tc.tie_word_embeddings === true || rawObj.tie_word_embeddings === true) ? 1 : 2;
+    const g_q = tc.attn_output_gate === true ? 2 : 1;
+    const f_rope = Number(tc.partial_rotary_factor ?? (tc.rope_parameters && tc.rope_parameters.partial_rotary_factor) ?? (tc.kv_lora_rank ? 0.3333 : 1.0));
+
+    // MoE detection (HF + Mistral params.json + mlp_layer_types)
+    const moeObj = tc.moe && typeof tc.moe === "object" ? tc.moe : {};
+    const E = Number(tc.num_experts || tc.n_routed_experts || tc.num_local_experts || moeObj.num_experts || 1);
+    const top_k = Number(tc.num_experts_per_tok || tc.top_k || moeObj.num_experts_per_tok || 1);
+    const D_ff = Number(tc.intermediate_size || tc.hidden_dim || Math.round(D * 3.5));
+    const D_exp = E > 1 ? Number(tc.moe_intermediate_size || tc.expert_intermediate_size || moeObj.intermediate_size || D_ff) : 0;
+    const n_sh = Number(tc.n_shared_experts || tc.num_shared_experts || (tc.shared_expert_intermediate_size ? 1 : 0));
+    const D_sh = E > 1 ? Number(tc.shared_expert_intermediate_size || (n_sh > 0 ? n_sh * D_exp : 0)) : 0;
+
+    let L_dense = E > 1 ? Number(tc.first_k_dense_replace || tc.num_dense_layers || 0) : (L_ffn_override || L_tot);
+    if (E > 1 && Array.isArray(tc.mlp_layer_types) && tc.mlp_layer_types.length > 0) {
+      L_dense = tc.mlp_layer_types.filter(x => String(x).toLowerCase().includes("dense")).length;
+    }
+
+    // GDN / Linear / Mamba
+    const H_k = Number(tc.linear_num_key_heads || (L_gdn > 0 ? 16 : 0));
+    const H_v = Number(tc.linear_num_value_heads || tc.mamba_num_heads || (L_gdn > 0 ? Math.max(16, H_q) : 0));
+    const d_k = Number(tc.linear_key_head_dim || tc.ssm_state_size || 128);
+    const d_v = Number(tc.linear_value_head_dim || tc.mamba_head_dim || d_k);
+    const k_conv = Number(tc.linear_conv_kernel_dim || tc.conv_kernel || 4);
+
+    // MLA / SWA / Loop / Engram
+    const native_mla_ckv = Number(tc.kv_lora_rank || 0);
+    const mla_q_lora = Number(tc.q_lora_rank || 0);
+    const mla_d_nope = Number(tc.qk_nope_head_dim || 128);
+    const mla_d_rope = Number(tc.qk_rope_head_dim || 64);
+    const mla_d_v = Number(tc.v_head_dim || 128);
+
+    const swa_ratio = swaCount > 0 ? (swaCount / Math.max(1, L_fa)) : (tc.sliding_window && tc.sliding_window_pattern ? (1 - 1 / Number(tc.sliding_window_pattern)) : 0);
+    const swa_window = Number(tc.sliding_window || (swa_ratio > 0 ? 4096 : 0));
+    const max_ctx = Number(tc.max_position_embeddings || tc.max_seq_len || 262144);
+    const loop_extra_layers = Number(tc.num_loop_layers || tc.loop_extra_layers || (tc.loop_end_layer && tc.loop_start_layer ? (Number(tc.loop_end_layer) - Number(tc.loop_start_layer)) : 0));
+    const engram_params = Number(tc.engram_params || (Array.isArray(tc.engram_layers) && tc.engram_layers.length ? 196e9 : 0));
+
+    const hf_safetensors_total = Number(apiMeta && apiMeta.safetensors && apiMeta.safetensors.total ? apiMeta.safetensors.total : 0);
+    const native_dtype = detectNativeDtype(rawObj, apiMeta);
+    const repoId = (apiMeta && apiMeta.id) || rawObj._name_or_path || tc.model_type || rawObj.model_type || "Modelo Importado JSON";
+
+    const archTag = [
+      L_gdn > 0 ? `Híbrido ${L_gdn}+${L_fa}` : `${L_fa}L`,
+      loop_extra_layers > 0 ? `Loop+${loop_extra_layers}` : null,
+      native_mla_ckv > 0 ? `MLA(${native_mla_ckv})` : (swa_ratio > 0 ? "SWA" : "GQA"),
+      E > 1 ? `MoE ${E}e` : "Denso"
+    ].filter(Boolean).join(" · ");
+
+    return {
+      id: apiMeta && apiMeta.id ? `hf::${apiMeta.id}` : "imported_json",
+      repoId: apiMeta && apiMeta.id ? apiMeta.id : null,
+      name: String(repoId),
+      family: apiMeta && apiMeta.id ? "hflive" : "custom",
+      isHfLive: !!(apiMeta && apiMeta.id),
+      archTag,
+      native_dtype,
+      hf_safetensors_total,
+      hf_downloads: apiMeta && apiMeta.downloads ? apiMeta.downloads : 0,
+      hf_likes: apiMeta && apiMeta.likes ? apiMeta.likes : 0,
+      max_ctx,
+      L_gdn, L_fa, D, D_ff, H_k, H_v, d_k, d_v, k_conv,
+      H_q, H_kv, d_h, f_rope, g_q, V, tie,
+      E, top_k, D_exp, D_sh, L_dense, L_ffn_override, mlp_mats: tc.mlp_mats || 3,
+      native_mla_ckv, mla_q_lora, mla_d_nope, mla_d_rope, mla_d_v,
+      swa_ratio, swa_window, engram_params, loop_extra_layers
+    };
+  }
+
+  function extractDirectRepoId(input) {
+    const s = String(input || "").trim();
+    if (!s) return null;
+    const urlMatch = s.match(/^https?:\/\/huggingface\.co\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)/i);
+    if (urlMatch) return urlMatch[1].replace(/\/$/, "");
+    if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(s) && !s.includes(" ")) return s;
+    return null;
+  }
+
+  const QUANT_EXCLUDE_RE = /(?:^|[-_/.])(gguf|mlx|exl2|awq|gptq)(?:$|[-_/.])/i;
+  function isBaseModelCandidate(m) {
+    const id = String(m.id || "");
+    if (QUANT_EXCLUDE_RE.test(id)) return false;
+    const tags = Array.isArray(m.tags) ? m.tags.map(t => String(t).toLowerCase()) : [];
+    for (const bad of ["gguf", "mlx", "exl2", "awq", "gptq"]) {
+      if (tags.includes(bad)) return false;
+    }
+    return true;
+  }
+
+  // Export engine for Node.js CPU verification
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+      MODEL_CATALOG, EMPIRICAL_STARS, KV_MODE_SPECS,
+      normalizeKvMode, computeKvMetrics, computeArchitectureParams,
+      evaluateConfig, solveKKTForLambda, solveParetoKnee,
+      solveKKTForTargetKL, solveKKTForTargetVRAM, buildParetoCurve,
+      recommendHardware, computeMarginalSensitivities,
+      parseHFModelConfig, extractDirectRepoId, isBaseModelCandidate
+    };
+    return;
+  }
+
+  // =========================================================================
+  // 3. PERSISTENCIA LOCALSTORAGE (HF LIVE) & SESSIONSTORAGE (TOKEN)
+  // =========================================================================
+  const LS_KEY = "soliton_hf_live_models_v1";
+  const SS_TOKEN_KEY = "soliton_hf_token_session";
+
+  function loadSavedHfModels() {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+  function persistSavedHfModels(arr) {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); } catch (_) {}
+  }
+
+  const state = {
+    presetId: "qwen38_27b",
+    arch: Object.assign({}, MODEL_CATALOG.find(m => m.id === "qwen38_27b")),
+    hfSavedModels: loadSavedHfModels(),
+    mode: "kkt",
+    targetKL: 0.148,
+    b2: 4.25, b3: 2.9, b4: 6.5, c_kv: 768,
+    T_ctx: 32768, B: 1, kvMode: "fp8", TP: 1,
+    soliton: true, pesq: true, offload: false, engramOffload: true, gdnFP32: true,
+    yAxis: "kl", xZoom: "opt",
+    catFam: "all", catSearch: "", catSort: "bf16GB", catAsc: true,
+    lastCurve: [], lastBaseCurve: [], lastKnee: null, lastRes: null,
+    hfSearchTimer: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function fmtParams(n) {
+    if (n >= 1e12) return (n / 1e12).toFixed(2) + "T";
+    if (n >= 1e9)  return (n / 1e9).toFixed(n >= 100e9 ? 0 : 1) + "B";
+    return (n / 1e6).toFixed(0) + "M";
+  }
+  function fmtCtx(t) {
+    if (t >= 1048576) return (t / 1048576).toFixed(t % 1048576 === 0 ? 0 : 1) + "M";
+    if (t >= 1024) return Math.round(t / 1024) + "K";
+    return Math.round(t) + "";
+  }
+  function fmtCount(n) {
+    if (!n) return "0";
+    if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+    return String(n);
+  }
+  function klToSlider(kl) {
+    const lo = Math.log10(0.005), hi = Math.log10(1.5);
+    return Math.min(100, Math.max(0, ((Math.log10(Math.max(0.005, kl)) - lo) / (hi - lo)) * 100));
+  }
+  function sliderToKL(v) {
+    const lo = Math.log10(0.005), hi = Math.log10(1.5);
+    return Math.pow(10, lo + (v / 100) * (hi - lo));
+  }
+
+  function getAllModels() {
+    return state.hfSavedModels.concat(MODEL_CATALOG);
+  }
+
+  function getHfHeaders() {
+    const tok = ($("hfTokenInput").value || "").trim();
+    return tok ? { Authorization: `Bearer ${tok}` } : {};
+  }
+
+  function setHfStatus(kind, msg) {
+    const el = $("hfStatus");
+    if (!msg) { el.className = "hf-status"; el.textContent = ""; return; }
+    el.className = `hf-status ${kind}`;
+    el.innerHTML = msg;
+  }
+
+  // =========================================================================
+  // 4. PIPELINE HUGGINGFACE LIVE (BUSQUEDA + CARGA EN 1 CLICK)
+  // =========================================================================
+  async function searchHuggingFace(queryText) {
+    const q = String(queryText || "").trim();
+    if (!q) {
+      $("hfResults").classList.remove("open");
+      setHfStatus("", "");
+      return;
+    }
+
+    // Direct org/repo or HF URL -> load immediately in 1 click!
+    const directRepo = extractDirectRepoId(q);
+    if (directRepo) {
+      await loadFromHF(directRepo, false);
+      return;
+    }
+
+    const sort = $("hfSort").value || "downloads";
+    const baseOnly = $("chkHfBaseOnly").checked;
+    const url = `https://huggingface.co/api/models?search=${encodeURIComponent(q)}&limit=20&sort=${encodeURIComponent(sort)}&direction=-1`;
+    setHfStatus("info", `⏳ Buscando <code>${q}</code> en HuggingFace (${sort})...`);
+
+    try {
+      const resp = await fetch(url, { headers: getHfHeaders() });
+      if (!resp.ok) {
+        if (resp.status === 401 || resp.status === 403) {
+          $("hfTokenDetails").open = true;
+          setHfStatus("err", `HTTP ${resp.status}: Acceso restringido. Pega tu Token HF en el campo desplegable.`);
+          return;
+        }
+        throw new Error(`HTTP ${resp.status}`);
+      }
+      let data = await resp.json();
+      if (!Array.isArray(data)) data = [];
+      // Filter client-side (DO NOT pass pipeline_tag in query so multimodal VL models appear!)
+      const allowedPipelines = new Set(["text-generation", "image-text-to-text", "any-to-any", "audio-text-to-text", "video-text-to-text", ""]);
+      let filtered = data.filter(m => allowedPipelines.has(String(m.pipeline_tag || "")));
+      if (baseOnly) filtered = filtered.filter(isBaseModelCandidate);
+
+      const box = $("hfResults");
+      if (!filtered.length) {
+        box.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px;">Sin resultados para "${q}" con los filtros actuales. Prueba desmarcar "Solo modelos base" o pegar directamente <code>org/repo</code>.</div>`;
+        box.classList.add("open");
+        setHfStatus("info", `0 resultados filtrados (${data.length} devueltos por HF).`);
+        return;
+      }
+
+      box.innerHTML = filtered.map(m => {
+        const tags = Array.isArray(m.tags) ? m.tags.map(t => String(t).toLowerCase()) : [];
+        const badges = [];
+        if (m.pipeline_tag) badges.push(`<span class="tag sky">${m.pipeline_tag}</span>`);
+        if (tags.includes("safetensors")) badges.push(`<span class="tag emerald">safetensors</span>`);
+        if (tags.some(t => t.includes("mxfp8"))) badges.push(`<span class="tag amber">mxfp8</span>`);
+        else if (tags.some(t => t.includes("fp8"))) badges.push(`<span class="tag amber">fp8</span>`);
+        if (tags.some(t => t.includes("moe") || t.includes("mixture"))) badges.push(`<span class="tag violet">MoE</span>`);
+        if (m.gated) badges.push(`<span class="tag red">🔒 gated</span>`);
+        return `<div class="hf-row" data-repo="${m.id}">
+          <div class="hf-row-main">
+            <span class="hf-repo-id">${m.id}</span>
+            ${badges.join("")}
+          </div>
+          <div class="hf-meta">
+            <span>⬇ ${fmtCount(m.downloads)}</span>
+            <span>♥ ${fmtCount(m.likes)}</span>
+            <button class="btn-sm btn-primary" data-act="select" data-repo="${m.id}" type="button">Seleccionar</button>
+            <button class="btn-sm" data-act="compare" data-repo="${m.id}" type="button">+ Comparar</button>
+          </div>
+        </div>`;
+      }).join("");
+      box.classList.add("open");
+      setHfStatus("ok", `✓ ${filtered.length} modelos encontrados en HuggingFace — haz click en cualquiera para cargar su <code>config.json</code> (~3 KB).`);
+    } catch (err) {
+      setHfStatus("err", `✗ Error de red/CORS al consultar HuggingFace (${err.message}). Si abriste vía <code>file://</code> bloqueado, sirve localmente con <code>python3 scripts/servir_simulador.py</code> o usa "Pegar JSON".`);
+    }
+  }
+
+  async function fetchConfigWithFallback(repoId, headers) {
+    const cfgUrl = `https://huggingface.co/${repoId}/raw/main/config.json`;
+    const r1 = await fetch(cfgUrl, { headers });
+    if (r1.ok) return { cfg: await r1.json(), source: "config.json" };
+    if (r1.status === 401 || r1.status === 403) {
+      const e = new Error("GATED"); e.status = r1.status; throw e;
+    }
+    if (r1.status === 404) {
+      const paramsUrl = `https://huggingface.co/${repoId}/raw/main/params.json`;
+      const r2 = await fetch(paramsUrl, { headers });
+      if (r2.ok) return { cfg: await r2.json(), source: "params.json" };
+      if (r2.status === 401 || r2.status === 403) {
+        const e = new Error("GATED"); e.status = r2.status; throw e;
+      }
+      const e = new Error("NO_CONFIG"); e.status = 404; throw e;
+    }
+    const e = new Error(`HTTP ${r1.status}`); e.status = r1.status; throw e;
+  }
+
+  async function loadFromHF(repoId, compareOnly) {
+    const headers = getHfHeaders();
+    setHfStatus("info", `⏳ Descargando metadatos + <code>config.json</code> (~3 KB) de <b>${repoId}</b>...`);
+
+    try {
+      const [metaResp, cfgRes] = await Promise.all([
+        fetch(`https://huggingface.co/api/models/${repoId}`, { headers }),
+        fetchConfigWithFallback(repoId, headers)
+      ]);
+      if (!metaResp.ok && (metaResp.status === 401 || metaResp.status === 403)) {
+        const e = new Error("GATED"); e.status = metaResp.status; throw e;
+      }
+      const apiMeta = metaResp.ok ? await metaResp.json() : { id: repoId };
+      apiMeta.id = apiMeta.id || repoId;
+
+      const parsed = parseHFModelConfig(cfgRes.cfg, apiMeta);
+      const p = computeArchitectureParams(parsed);
+
+      // Save/update in localStorage HF Live list
+      const existingIdx = state.hfSavedModels.findIndex(x => x.id === parsed.id);
+      if (existingIdx >= 0) state.hfSavedModels[existingIdx] = parsed;
+      else state.hfSavedModels.unshift(parsed);
+      persistSavedHfModels(state.hfSavedModels);
+
+      populatePresetSelect();
+      renderSavedHfBar();
+
+      const anchorNote = parsed.hf_safetensors_total > 0
+        ? ` · Anclado a HF <code>safetensors.total = ${fmtParams(parsed.hf_safetensors_total)}</code> (${parsed.native_dtype})`
+        : ` · ${parsed.native_dtype}`;
+      setHfStatus("ok", `✓ ${compareOnly ? "Añadido al comparador" : "Cargado"}: <b>${repoId}</b> vía <code>${cfgRes.source}</code> (${parsed.archTag}, ${fmtParams(p.totalParams)} tot${p.isMoE ? "/" + fmtParams(p.activeParams) + " act" : ""}${anchorNote})`);
+
+      if (!compareOnly) {
+        $("hfResults").classList.remove("open");
+        applyLoadedArch(parsed, parsed.id);
+      } else {
+        renderCatalogTable();
+      }
+    } catch (err) {
+      if (err.message === "GATED" || err.status === 401 || err.status === 403) {
+        $("hfTokenDetails").open = true;
+        setHfStatus("err", `🔒 <b>${repoId}</b> es un modelo <b>gated</b> (HTTP ${err.status || 403}). Pega tu Token HF arriba (se guarda solo en <code>sessionStorage</code>) y reintenta.`);
+      } else if (err.message === "NO_CONFIG" || err.status === 404) {
+        $("importDetails").open = true;
+        setHfStatus("err", `⚠️ <b>${repoId}</b> no expone <code>config.json</code> ni <code>params.json</code> en <code>main</code> (HTTP 404). Puedes pegar el JSON manualmente en el panel izquierdo.`);
+      } else {
+        setHfStatus("err", `✗ Error de red/CORS cargando <b>${repoId}</b> (${err.message}). Si tu navegador bloquea <code>file://</code>, sirve localmente con <code>python3 scripts/servir_simulador.py</code>.`);
+      }
+    }
+  }
+
+  function removeSavedHfModel(id) {
+    state.hfSavedModels = state.hfSavedModels.filter(x => x.id !== id);
+    persistSavedHfModels(state.hfSavedModels);
+    populatePresetSelect();
+    renderSavedHfBar();
+    if (state.presetId === id) loadPreset("qwen38_27b");
+    else renderCatalogTable();
+  }
+
+  function renderSavedHfBar() {
+    const bar = $("hfSavedBar");
+    if (!state.hfSavedModels.length) {
+      bar.classList.remove("show");
+      bar.innerHTML = "";
+      return;
+    }
+    bar.classList.add("show");
+    bar.innerHTML = `<span style="font-size:11px;color:var(--muted);">Guardados HF Live (${state.hfSavedModels.length}):</span>` +
+      state.hfSavedModels.map(m => `<span class="hf-saved-pill">
+        <span style="cursor:pointer;" data-load-hf="${m.id}">${m.name}</span>
+        <button type="button" data-del-hf="${m.id}" title="Quitar">×</button>
+      </span>`).join("");
+  }
+
+  // =========================================================================
+  // 5. UI RENDERING
+  // =========================================================================
+  function populatePresetSelect() {
+    const sel = $("presetSelect");
+    sel.innerHTML = "";
+
+    if (state.hfSavedModels.length > 0) {
+      const og0 = document.createElement("optgroup");
+      og0.label = `0. Cargados desde HuggingFace — HF Live (${state.hfSavedModels.length})`;
+      for (const m of state.hfSavedModels) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        const p = computeArchitectureParams(m);
+        opt.textContent = `[HF Live] ${m.name} — ${fmtParams(p.totalParams)}${p.isMoE ? "/" + fmtParams(p.activeParams) : ""}`;
+        og0.appendChild(opt);
+      }
+      sel.appendChild(og0);
+    }
+
+    const groups = [
+      { key: "qwen",     label: "1. Qwen — Qwen3.8+ y Qwen4 (4)" },
+      { key: "deepseek", label: "2. DeepSeek — V4 / V4.1 (2)" },
+      { key: "glm",      label: "3. Z.ai / GLM — GLM-5.3+ y GLM-5.4 (3)" },
+      { key: "mistral",  label: "4. Mistral Dic-2026 — Devstral 2 / NemoChonk / Large 3 (5)" },
+      { key: "frontier", label: "5. Moonshot / MiniMax / Google / NVIDIA Dic-2026 (5)" }
+    ];
+    for (const g of groups) {
+      const og = document.createElement("optgroup");
+      og.label = g.label;
+      for (const m of MODEL_CATALOG.filter(x => x.family === g.key)) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        const p = computeArchitectureParams(m);
+        opt.textContent = `${m.name} — ${fmtParams(p.totalParams)}${p.isMoE ? "/" + fmtParams(p.activeParams) : ""}`;
+        og.appendChild(opt);
+      }
+      sel.appendChild(og);
+    }
+    const customOpt = document.createElement("option");
+    customOpt.value = "custom";
+    customOpt.textContent = "🧬 Importado / Personalizado (X, c)";
+    sel.appendChild(customOpt);
+    sel.value = state.presetId;
+  }
+
+  function syncArchInputs() {
+    const a = state.arch;
+    $("inLgdn").value = a.L_gdn || 0;
+    $("inLfa").value = a.L_fa || 0;
+    $("inD").value = a.D || 1024;
+    $("inDff").value = a.D_ff || 0;
+    $("inHk").value = a.H_k || 0;
+    $("inHv").value = a.H_v || 0;
+    $("inDk").value = a.d_k || 128;
+    $("inHq").value = a.H_q || 8;
+    $("inHkv").value = a.H_kv || 2;
+    $("inDh").value = a.d_h || 128;
+    $("inFrope").value = Number((a.f_rope ?? 0.25).toFixed(2));
+    $("inV").value = a.V || 128000;
+    $("inE").value = a.E || 1;
+    $("inTopK").value = a.top_k || 1;
+    $("inDexp").value = a.D_exp || 0;
+    $("inDsh").value = a.D_sh || 0;
+    $("inNativeMla").value = a.native_mla_ckv || 0;
+    $("inSwaRatio").value = Number((a.swa_ratio || 0).toFixed(2));
+    $("inSwaWin").value = a.swa_window || 0;
+    $("inLdense").value = a.L_dense || 0;
+  }
+
+  function applyLoadedArch(archObj, presetId) {
+    state.presetId = presetId;
+    state.arch = Object.assign({}, archObj);
+    $("presetSelect").value = presetId;
+    document.querySelectorAll(".quick-bar .chip").forEach(el => {
+      el.classList.toggle("active", el.dataset.preset === presetId);
+    });
+    syncArchInputs();
+    const knee = solveParetoKnee(state.arch, getEnvCfg());
+    if (knee.M_total > 180) state.TP = 8;
+    else if (knee.M_total > 46) state.TP = 4;
+    else if (knee.M_total > 23) state.TP = 2;
+    else state.TP = 1;
+    $("selTP").value = String(state.TP);
+    state.targetKL = knee.kl_total;
+    state.b2 = knee.b2; state.b3 = knee.b3; state.b4 = knee.b4; state.c_kv = knee.c_kv;
+    renderAll();
+  }
+
+  function loadPreset(id) {
+    const found = getAllModels().find(m => m.id === id);
+    if (!found) return;
+    applyLoadedArch(found, id);
+  }
+
+  function getEnvCfg() {
+    return {
+      T_ctx: state.T_ctx, B: state.B, kvMode: state.kvMode, TP: state.TP,
+      soliton: state.soliton, pesq: state.pesq, offload: state.offload,
+      engramOffload: state.engramOffload, gdnFP32: state.gdnFP32
+    };
+  }
+
+  function renderAll() {
+    const env = getEnvCfg();
+    const knee = solveParetoKnee(state.arch, env);
+    state.lastKnee = knee;
+
+    let res;
+    if (state.mode === "kkt") {
+      res = solveKKTForTargetKL(state.arch, env, state.targetKL);
+      state.b2 = res.b2; state.b3 = res.b3; state.b4 = res.b4; state.c_kv = res.c_kv;
+    } else {
+      res = evaluateConfig(state.arch, Object.assign({}, env, {
+        b2: state.b2, b3: state.b3, b4: state.b4, c_kv: state.c_kv
+      }));
+    }
+    state.lastRes = res;
+
+    const curveSol = buildParetoCurve(state.arch, Object.assign({}, env, { soliton: true }), 68);
+    const curveBase = buildParetoCurve(state.arch, Object.assign({}, env, { soliton: false }), 56);
+    state.lastCurve = curveSol;
+    state.lastBaseCurve = curveBase;
+
+    const dtypeSuffix = state.arch.native_dtype ? ` · ${state.arch.native_dtype}` : "";
+    $("paramCountTag").textContent = fmtParams(res.params.totalParams) + (res.params.isMoE ? ` / ${fmtParams(res.params.activeParams)} act` : "");
+    $("archFamilyTag").textContent = (state.arch.archTag || "Personalizado") + dtypeSuffix;
+    $("rowEngramOffload").classList.toggle("hidden", res.params.engram_params <= 0);
+    if (res.params.engram_params > 0) {
+      $("subEngramOffload").textContent = state.engramOffload
+        ? `Engram ${fmtParams(res.params.engram_params)} en RAM/NVMe (~${res.M_engram_host.toFixed(0)} GB host, 0 GB VRAM)`
+        : `⚠️ Engram ${fmtParams(res.params.engram_params)} residente en VRAM (+${res.M_engram_vram.toFixed(0)} GB)`;
+    }
+
+    $("sldTargetKL").value = klToSlider(res.kl_total);
+    $("valTargetKL").textContent = `${res.kl_total.toFixed(3)} nats (${res.qualPct.toFixed(1)}%)`;
+
+    const minV = curveSol[0].M_total;
+    const maxV = Math.max(minV + 1, curveSol[curveSol.length - 1].M_total);
+    $("sldTargetVRAM").min = minV.toFixed(2);
+    $("sldTargetVRAM").max = maxV.toFixed(2);
+    $("sldTargetVRAM").step = Math.max(0.02, (maxV - minV) / 200).toFixed(3);
+    $("sldTargetVRAM").value = res.M_total.toFixed(2);
+    $("valTargetVRAM").textContent = `${res.M_total.toFixed(2)} GB`;
+    $("kktLambdaTag").textContent = res.lambda ? `λ* = ${res.lambda.toFixed(4)} nats/GB` : "Manual";
+
+    $("pillB2").textContent = `${res.b2.toFixed(2)} b (${res.b2_eff.toFixed(2)} eff)`;
+    $("pillB3").textContent = `${res.b3.toFixed(2)} b (${res.b3_eff.toFixed(2)} eff)`;
+    $("pillB4").textContent = `${res.b4.toFixed(2)} b (${res.b4_eff.toFixed(2)} eff)`;
+    $("pillCkv").textContent = res.params.L_fa > 0
+      ? (res.kvSpec.usesTransMLA ? `${res.c_kv} / ${res.ckvMax}` : `Nativo (${res.ckvMax})`)
+      : "N/A";
+
+    $("sldB2").value = res.b2; $("valB2").textContent = `${res.b2.toFixed(2)} b`;
+    $("sldB3").value = res.b3; $("valB3").textContent = `${res.b3.toFixed(2)} b`;
+    $("sldB4").value = res.b4; $("valB4").textContent = `${res.b4.toFixed(2)} b`;
+    $("sldCkv").min = Math.min(128, res.ckvMax);
+    $("sldCkv").max = res.ckvMax;
+    $("sldCkv").disabled = !(res.params.L_fa > 0 && res.kvSpec.usesTransMLA);
+    $("sldCkv").value = res.c_kv;
+    $("valCkv").textContent = res.params.L_fa > 0
+      ? (res.kvSpec.usesTransMLA ? `${res.c_kv} (máx ${res.ckvMax})` : `Inactivo en ${res.kvSpec.id.toUpperCase()}`)
+      : "Sin FA";
+
+    $("valCtx").textContent = `${state.T_ctx.toLocaleString("es-ES")} tokens (${fmtCtx(state.T_ctx)})`;
+    $("valBatch").textContent = `${state.B} seq${state.B > 1 ? "s" : ""}`;
+
+    const showCliff = !state.gdnFP32 && res.params.L_gdn > 0;
+    $("gdnAlert").classList.toggle("show", showCliff);
+    if (showCliff) $("gdnSaveTxt").textContent = `${res.M_gdn.toFixed(3)} GB`;
+
+    $("kpiTotal").textContent = `${res.M_total >= 100 ? res.M_total.toFixed(1) : res.M_total.toFixed(2)} GB`;
+    $("kpiPerGpu").textContent = `${res.M_per_gpu.toFixed(2)} GB/GPU (TP=${state.TP})`;
+    $("kpiKL").textContent = `${res.kl_total.toFixed(3)} nats`;
+    $("kpiKL").style.color = res.kl_total <= 0.18 ? "var(--emerald)" : (res.kl_total <= 0.35 ? "var(--yellow)" : "var(--red)");
+    $("kpiQual").textContent = `Q_ret = ${res.qualPct.toFixed(1)}% (PPL×${Math.exp(res.kl_total).toFixed(2)})`;
+
+    const hw = recommendHardware(res.M_total);
+    $("kpiHw").innerHTML = `<span class="hw-badge ${hw.cls}">${hw.label}</span>`;
+    const headroom = hw.cap - res.M_total;
+    $("kpiHeadroom").textContent = headroom >= 0 ? `+${headroom.toFixed(1)} GB libres (${hw.cap} GB)` : `Excede por ${Math.abs(headroom).toFixed(1)} GB`;
+
+    let maxCtxStr = "∞ (O(1))";
+    if (res.params.L_fa > 0 && !res.kvSpec.isO1) {
+      const fixedGB = res.M_weights + res.M_gdn + res.M_overhead + (res.kvFixedBytes || 0) / 1e9;
+      const availKvGB = Math.max(0, hw.cap - 0.5 - fixedGB);
+      const bytesPerTok = state.B * res.params.L_kv_fa * Math.max(1, res.kvBytesPerTokLayerEff);
+      const effTokCap = bytesPerTok > 0 ? (availKvGB * 1e9 / bytesPerTok) : 0;
+      let rawTokCap = effTokCap;
+      if (state.offload && effTokCap > 4096) rawTokCap = 4096 + (effTokCap - 4096) * 3.88;
+      if (res.params.swa_ratio > 0 && res.params.swa_ratio < 1) {
+        const swaCost = res.params.swa_ratio * res.params.swa_window;
+        rawTokCap = Math.max(res.params.swa_window, (rawTokCap - swaCost) / (1.0 - res.params.swa_ratio));
+      }
+      maxCtxStr = rawTokCap > 2e6 ? ">2M tok" : `${fmtCtx(rawTokCap)} tok`;
+    }
+    $("kpiMaxCtx").textContent = maxCtxStr;
+    $("kpiKvComp").textContent = isFinite(res.kvCompressionRatio) ? `KV comp: ${res.kvCompressionRatio.toFixed(2)}× vs BF16` : "Sin KV cache";
+
+    $("kpiBpw").textContent = `${res.effBpwTotal.toFixed(2)} bpw`;
+    $("kpiComp").textContent = `${(res.bf16WeightsGB / Math.max(0.01, res.M_weights - res.M_engram_vram)).toFixed(2)}× menor que BF16 (${res.bf16WeightsGB.toFixed(0)} GB)`;
+
+    renderChart(curveSol, curveBase, knee, res);
+    renderBreakdown(res);
+    renderSensitivities(res);
+    renderCatalogTable();
+  }
+
+  function renderChart(curveSol, curveBase, knee, active) {
+    const svg = $("paretoSvg");
+    const W = 920, H = 375;
+    const pad = { l: 64, r: 26, t: 24, b: 44 };
+    const pw = W - pad.l - pad.r;
+    const ph = H - pad.t - pad.b;
+
+    const minX = Math.max(0, Math.min(curveSol[0].M_total, active.M_total) * 0.86);
+    const maxXFull = Math.max(active.bf16WeightsGB + active.M_kv + active.M_gdn + active.M_overhead, active.M_total * 1.15);
+    const maxXOpt = Math.max(knee.M_total * 2.15, active.M_total * 1.25, curveSol[Math.min(curveSol.length-1, Math.floor(curveSol.length*0.72))].M_total);
+    const maxX = state.xZoom === "full" ? maxXFull : Math.min(maxXFull, maxXOpt);
+
+    const isQual = state.yAxis === "qual";
+    const yMin = 0;
+    const yMax = isQual ? 100 : Math.min(2.6, Math.max(0.85, active.kl_total * 1.35));
+
+    const sx = (x) => pad.l + ((x - minX) / Math.max(0.1, maxX - minX)) * pw;
+    const sy = (y) => pad.t + ph - ((Math.min(yMax, Math.max(yMin, y)) - yMin) / Math.max(1e-6, yMax - yMin)) * ph;
+    const yVal = (pt) => isQual ? pt.qualPct : pt.kl_total;
+
+    let out = "";
+    for (let i = 0; i <= 5; i++) {
+      const yv = yMin + (i / 5) * (yMax - yMin);
+      const yy = sy(yv);
+      out += `<line x1="${pad.l}" y1="${yy}" x2="${W - pad.r}" y2="${yy}" stroke="#1e2a40" stroke-width="1"/>`;
+      out += `<text x="${pad.l - 8}" y="${yy + 4}" fill="#93a4be" font-size="11" font-family="monospace" text-anchor="end">${isQual ? yv.toFixed(0) + "%" : yv.toFixed(2)}</text>`;
+    }
+    for (let i = 0; i <= 6; i++) {
+      const xv = minX + (i / 6) * (maxX - minX);
+      const xx = sx(xv);
+      out += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="#1e2a40" stroke-width="1"/>`;
+      out += `<text x="${xx}" y="${H - pad.b + 18}" fill="#93a4be" font-size="11" font-family="monospace" text-anchor="middle">${xv >= 100 ? xv.toFixed(0) : xv.toFixed(1)} GB</text>`;
+    }
+
+    const hwLines = [
+      { gb: 24, label: "1× RTX 3090 (24 GB)", color: "#2dd4bf" },
+      { gb: 48, label: "2× RTX 3090 (48 GB)", color: "#38bdf8" },
+      { gb: 96, label: "4× RTX 3090 (96 GB)", color: "#8b5cf6" },
+      { gb: 640, label: "8× H100 (640 GB)", color: "#f59e0b" }
+    ];
+    for (const hl of hwLines) {
+      if (hl.gb > minX && hl.gb < maxX) {
+        const xx = sx(hl.gb);
+        out += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="${hl.color}" stroke-width="1.3" stroke-dasharray="5,4" opacity="0.75"/>`;
+        out += `<rect x="${xx + 4}" y="${pad.t + 4}" width="${hl.label.length * 6.5 + 8}" height="17" rx="4" fill="#0b1120" opacity="0.88"/>`;
+        out += `<text x="${xx + 8}" y="${pad.t + 16}" fill="${hl.color}" font-size="10.5" font-family="monospace" font-weight="700">${hl.label}</text>`;
+      }
+    }
+
+    const makePath = (pts) => {
+      const vis = pts.filter(pt => pt.M_total >= minX * 0.9 && pt.M_total <= maxX * 1.05);
+      if (vis.length < 2) return "";
+      return vis.map((pt, idx) => `${idx === 0 ? "M" : "L"}${sx(pt.M_total).toFixed(1)},${sy(yVal(pt)).toFixed(1)}`).join(" ");
+    };
+
+    const basePath = makePath(curveBase);
+    if (basePath) out += `<path d="${basePath}" fill="none" stroke="#fb923c" stroke-width="2" stroke-dasharray="6,4" opacity="0.82"/>`;
+
+    const solPath = makePath(curveSol);
+    if (solPath) {
+      const visSol = curveSol.filter(pt => pt.M_total >= minX * 0.9 && pt.M_total <= maxX * 1.05);
+      const areaD = `${solPath} L${sx(visSol[visSol.length-1].M_total).toFixed(1)},${(H - pad.b).toFixed(1)} L${sx(visSol[0].M_total).toFixed(1)},${(H - pad.b).toFixed(1)} Z`;
+      out += `<defs><linearGradient id="solGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.24"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.01"/></linearGradient></defs>`;
+      out += `<path d="${areaD}" fill="url(#solGrad)"/>`;
+      out += `<path d="${solPath}" fill="none" stroke="#2dd4bf" stroke-width="2.8"/>`;
+    }
+
+    if (knee.M_total >= minX && knee.M_total <= maxX) {
+      const kx = sx(knee.M_total), ky = sy(yVal(knee));
+      out += `<polygon points="${kx},${ky-8} ${kx+8},${ky} ${kx},${ky+8} ${kx-8},${ky}" fill="#06b6d4" stroke="#e6edf7" stroke-width="1.5"/>`;
+      out += `<text x="${kx + 11}" y="${ky - 6}" fill="#67e8f9" font-size="11" font-family="monospace" font-weight="700">Rodilla KKT (${knee.M_total.toFixed(1)} GB)</text>`;
+    }
+
+    const stars = EMPIRICAL_STARS[state.presetId] || [];
+    const runtimeAdd = active.M_gdn + active.M_kv + active.M_overhead;
+    for (const st of stars) {
+      const totGB = st.weightsGB + runtimeAdd;
+      const yv = isQual ? (100 * Math.exp(-st.kl)) : st.kl;
+      if (totGB >= minX && totGB <= maxX) {
+        const px = sx(totGB), py = sy(yv);
+        out += `<g class="star-pt">`;
+        out += `<circle cx="${px}" cy="${py}" r="10" fill="rgba(244,114,182,0.18)"/>`;
+        out += `<text x="${px}" y="${py + 5}" fill="#f472b6" font-size="16" text-anchor="middle" font-weight="800">★</text>`;
+        out += `<text x="${px + 10}" y="${py + 14}" fill="#f9a8d4" font-size="10" font-family="monospace">${st.label.replace(" (Real)","")}</text>`;
+        out += `</g>`;
+      }
+    }
+
+    const ax = sx(Math.min(maxX, Math.max(minX, active.M_total)));
+    const ay = sy(yVal(active));
+    out += `<line x1="${ax}" y1="${pad.t}" x2="${ax}" y2="${H - pad.b}" stroke="#facc15" stroke-width="1" stroke-dasharray="3,3" opacity="0.7"/>`;
+    out += `<line x1="${pad.l}" y1="${ay}" x2="${W - pad.r}" y2="${ay}" stroke="#facc15" stroke-width="1" stroke-dasharray="3,3" opacity="0.7"/>`;
+    out += `<circle cx="${ax}" cy="${ay}" r="11" fill="rgba(250,204,21,0.22)"/>`;
+    out += `<circle cx="${ax}" cy="${ay}" r="5.5" fill="#facc15" stroke="#080c14" stroke-width="2"/>`;
+
+    out += `<text x="${pad.l + pw / 2}" y="${H - 8}" fill="#93a4be" font-size="11.5" font-weight="600" text-anchor="middle">VRAM Total en Ejecución (GB decimales: Pesos + Estado GDN + KV Cache + CUDA Graphs)</text>`;
+    out += `<text x="16" y="${pad.t + ph / 2}" fill="#93a4be" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(-90 16 ${pad.t + ph / 2})">${isQual ? "Calidad Retenida Q_ret = 100·exp(-ΔKL) (%)" : "Divergencia ΔKL (nats) — menor es mejor"}</text>`;
+
+    svg.innerHTML = out;
+    svg._meta = { W, H, pad, pw, ph, minX, maxX, yMin, yMax, isQual, curveSol };
+  }
+
+  function renderBreakdown(res) {
+    const segs = [
+      { key: "Z1", name: "Zona 1 FP32/PESQ", gb: res.M_Z1, color: "var(--amber)", sub: `${fmtParams(res.params.N1)} (${(100*res.params.N1/res.params.totalParams).toFixed(1)}%)` },
+      { key: "Z2", name: "Zona 2 Mixers", gb: res.M_Z2, color: "var(--cyan)", sub: `${res.b2.toFixed(2)}b (${res.b2_eff.toFixed(2)} eff)` },
+      { key: "Z3", name: res.params.isMoE ? `Zona 3 MoE (${res.params.E}e)` : "Zona 3 MLP", gb: res.M_Z3, color: "var(--violet)", sub: `${res.b3.toFixed(2)}b (${(100*res.params.N3/res.params.totalParams).toFixed(1)}% X)` },
+      { key: "Z4", name: "Zona 4 Vocab", gb: res.M_Z4, color: "var(--pink)", sub: `${res.b4.toFixed(1)}b (V=${(res.params.V/1000).toFixed(0)}k)` },
+      { key: "GDN", name: "Estado GDN/SSM", gb: res.M_gdn, color: "var(--emerald)", sub: res.params.L_gdn > 0 ? `${state.gdnFP32 ? "FP32" : "⚠️ FP16"} · O(1)` : "Sin capas GDN" },
+      { key: "KV", name: res.params.loop_extra_layers > 0 ? `KV Cache (Loop ${res.params.L_kv_fa}L)` : "KV Cache (FA/MLA)", gb: res.M_kv, color: "var(--sky)", sub: res.params.L_fa > 0 ? `${res.kvSpec.id.toUpperCase()}${res.kvSpec.usesTransMLA ? " · c_kv=" + res.c_kv : ""}${res.kvSpec.isO1 ? " · O(1)" : ""}${state.offload && !res.kvSpec.isO1 ? " · 3.88×" : ""}` : "Sin FA" },
+      { key: "OV", name: "CUDA Graphs+Act", gb: res.M_overhead, color: "var(--dim)", sub: `TP=${state.TP} · B=${state.B}` }
+    ];
+    if (res.params.engram_params > 0) {
+      segs.splice(4, 0, {
+        key: "ENG", name: "Engram 196B", gb: res.M_engram_vram, color: "#fb7185",
+        sub: state.engramOffload ? `Offload RAM/NVMe (~${res.M_engram_host.toFixed(0)} GB)` : "⚠️ En VRAM GPU"
+      });
+    }
+
+    const kvMetaEl = $("kvMetaBar");
+    const kvCompTxt = isFinite(res.kvCompressionRatio)
+      ? `${res.kvCompressionRatio >= 100 ? res.kvCompressionRatio.toFixed(0) : res.kvCompressionRatio.toFixed(2)}× vs BF16`
+      : "Sin KV FA";
+    kvMetaEl.innerHTML = `<div class="kv-meta-left">
+      <span class="muted">KV activo:</span>
+      <span class="tag ${res.kvSpec.badgeCls}">${res.kvSpec.shortName}</span>
+    </div>
+    <div class="kv-meta-comp">${kvCompTxt} · ${res.M_kv >= 10 ? res.M_kv.toFixed(2) : res.M_kv.toFixed(3)} GB</div>`;
+
+    const kvAlertEl = $("kvModeAlert");
+    if (res.kvSpec.requiresPass2) {
+      kvAlertEl.className = "kv-alert pass2";
+      kvAlertEl.innerHTML = "⚠️ <b>Requiere Pass-2 Heal (#6B CLA):</b> Compartir caché latente entre pares de Zona II no es zero-shot; exige destilación corta Pass-2 (~200–400M tok con <code>RMSNorm(c_kv)</code>) y <code>kv_sharing_target_layer_name</code> en vLLM V1.";
+    } else if (res.kvSpec.isExperimental) {
+      kvAlertEl.className = "kv-alert exp";
+      kvAlertEl.innerHTML = `🧪 <b>Modo Experimental P2 (#3+#4 Darboux O(1)):</b> Evicción condensada con ventana <code>W=2048 + B=4096 + M_rad FP32</code>; suma penalización realista de compresión temporal (<code>ΔKL_kv = +${res.kl_kv_q.toFixed(3)} nats</code> @ ${fmtCtx(state.T_ctx)}). Requiere ablación RULER/NIAH.`;
+    } else {
+      kvAlertEl.className = "kv-alert";
+      kvAlertEl.innerHTML = "";
+    }
+
+    const loopNote = res.params.loop_extra_layers > 0 ? ` · Loop ${res.params.L}f/${res.params.L_kv_fa}ef` : "";
+    const anchorNote = res.params.hf_safetensors_total > 0 ? ` · HF safetensors=${fmtParams(res.params.hf_safetensors_total)}` : "";
+    $("bkActiveTag").textContent = (res.params.isMoE
+      ? `MoE: ${fmtParams(res.params.totalParams)} VRAM / ${fmtParams(res.params.activeParams)} act`
+      : `Denso: ${fmtParams(res.params.totalParams)} params`) + loopNote + anchorNote;
+
+    $("stackBar").innerHTML = segs.map(s => {
+      const pct = (s.gb / Math.max(0.01, res.M_total)) * 100;
+      return `<div class="stack-seg" style="width:${pct.toFixed(2)}%;background:${s.color};" title="${s.name}: ${s.gb.toFixed(2)} GB (${pct.toFixed(1)}%)">${pct >= 7 ? s.key : ""}</div>`;
+    }).join("");
+
+    $("breakdownGrid").innerHTML = segs.map(s => {
+      const pct = (s.gb / Math.max(0.01, res.M_total)) * 100;
+      return `<div class="bk-card" style="border-left-color:${s.color}">
+        <div class="bk-t"><span>${s.name}</span><span>${pct.toFixed(1)}%</span></div>
+        <div class="bk-v">${s.gb >= 100 ? s.gb.toFixed(1) : s.gb.toFixed(2)} GB</div>
+        <div class="bk-s">${s.sub}</div>
+      </div>`;
+    }).join("");
+  }
+
+  function renderSensitivities(res) {
+    const curCfg = Object.assign({}, getEnvCfg(), { b2: res.b2, b3: res.b3, b4: res.b4, c_kv: res.c_kv });
+    const items = computeMarginalSensitivities(state.arch, curCfg, res);
+    const maxSave = Math.max(0.01, ...items.filter(x => !x.dangerNote).map(x => Math.min(50, x.gbPer001Nat)));
+    $("sensList").innerHTML = items.length ? items.map((it, idx) => {
+      const cls = it.dangerNote ? "warn" : (idx === 0 ? "best" : "");
+      const barPct = it.dangerNote ? 100 : Math.min(100, (Math.min(50, it.gbPer001Nat) / maxSave) * 100);
+      const effTxt = it.costPerGB < 1e-4 ? "Gratis (≈0 KL)" : `${it.gbPer001Nat.toFixed(2)} GB / 0.01 nat`;
+      return `<div class="sens-item ${cls}">
+        <div class="sens-rank">${it.dangerNote ? "!" : idx + 1}</div>
+        <div>
+          <div style="font-weight:700;font-size:12px;">${it.name} <span class="muted" style="font-weight:400;">(${it.actionDesc})</span></div>
+          <div style="font-size:10.5px;color:var(--muted);font-family:var(--mono);">Ahorra ${it.dGB.toFixed(2)} GB · Costo +${it.dKL.toFixed(4)} nats (${it.costPerGB.toFixed(3)} nats/GB)</div>
+          <div class="sens-bar-bg"><div class="sens-bar-fg" style="width:${barPct.toFixed(1)}%;background:${it.dangerNote ? "var(--red)" : (idx === 0 ? "var(--emerald)" : "var(--teal)")}"></div></div>
+        </div>
+        <div style="font-family:var(--mono);font-size:11.5px;font-weight:700;text-align:right;color:${it.dangerNote ? "#fca5a5" : (idx === 0 ? "#6ee7b7" : "var(--text)")}">${effTxt}</div>
+      </div>`;
+    }).join("") : `<div class="muted">Todas las perillas están en su piso físico mínimo.</div>`;
+  }
+
+  function renderCatalogTable() {
+    $("catCtxTag").textContent = `Evaluado @ T_ctx = ${fmtCtx(state.T_ctx)}, B = ${state.B}, ΔKL ≈ 0.20`;
+    $("catHeading").textContent = `🗂️ Catálogo Comparativo — ${MODEL_CATALOG.length} Modelos Frontera Dic-2026${state.hfSavedModels.length ? " + " + state.hfSavedModels.length + " HF Live" : ""} (click para cargar)`;
+
+    const env = Object.assign({}, getEnvCfg(), { TP: 1, soliton: true, pesq: true, gdnFP32: true, engramOffload: true });
+    let rows = getAllModels().map(m => {
+      const r = solveKKTForTargetKL(m, env, 0.20);
+      const hw = recommendHardware(r.M_total);
+      return {
+        id: m.id, name: m.name, family: m.family, archTag: m.archTag, calibrated: !!m.calibrated,
+        isHfLive: !!m.isHfLive, nativeDtype: m.native_dtype || "BF16",
+        totalParams: r.params.totalParams, activeParams: r.params.activeParams, isMoE: r.params.isMoE,
+        maxCtx: m.max_ctx || 262144,
+        bf16GB: r.bf16WeightsGB, optWeightsGB: r.M_weights, optTotalGB: r.M_total,
+        kvComp: isFinite(r.kvCompressionRatio) ? r.kvCompressionRatio : 999,
+        hwLabel: hw.label, hwCls: hw.cls, hwRank: hw.rank
+      };
+    });
+
+    if (state.catFam !== "all") rows = rows.filter(r => r.family === state.catFam);
+    if (state.catSearch.trim()) {
+      const q = state.catSearch.trim().toLowerCase();
+      rows = rows.filter(r => r.name.toLowerCase().includes(q) || r.archTag.toLowerCase().includes(q) || (r.isHfLive && "hf live".includes(q)));
+    }
+
+    rows.sort((a, b) => {
+      const va = a[state.catSort], vb = b[state.catSort];
+      const cmp = typeof va === "string" ? va.localeCompare(vb) : (va - vb);
+      return state.catAsc ? cmp : -cmp;
+    });
+
+    $("catBody").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${r.id === state.presetId ? "selected" : ""}">
+      <td style="font-weight:700;${r.calibrated ? "color:#fde047;" : ""}">
+        ${r.isHfLive ? '<span class="tag violet" style="margin-right:5px;">HF Live</span>' : ""}
+        ${r.name}
+        ${r.isHfLive ? `<button type="button" data-del-hf="${r.id}" style="margin-left:6px;background:none;border:none;color:#fca5a5;cursor:pointer;font-weight:800;" title="Quitar">×</button>` : ""}
+      </td>
+      <td><span class="fam-pill">${r.archTag}</span> <span class="tag amber" style="margin-left:3px;">${r.nativeDtype}</span></td>
+      <td class="mono">${fmtParams(r.totalParams)}${r.isMoE ? " / <span style='color:var(--teal)'>" + fmtParams(r.activeParams) + "</span>" : " denso"}</td>
+      <td class="mono muted">${fmtCtx(r.maxCtx)}</td>
+      <td class="mono muted">${r.bf16GB >= 1000 ? r.bf16GB.toFixed(0) : r.bf16GB.toFixed(1)} GB</td>
+      <td class="mono" style="color:var(--teal);font-weight:700;">${r.optWeightsGB >= 100 ? r.optWeightsGB.toFixed(1) : r.optWeightsGB.toFixed(2)} GB</td>
+      <td class="mono" style="font-weight:700;">${r.optTotalGB >= 100 ? r.optTotalGB.toFixed(1) : r.optTotalGB.toFixed(2)} GB</td>
+      <td class="mono" style="color:var(--sky);">${r.kvComp >= 900 ? "∞ (O(1))" : r.kvComp.toFixed(1) + "×"}</td>
+      <td><span class="hw-badge ${r.hwCls}">${r.hwLabel}</span></td>
+    </tr>`).join("");
+  }
+
+  // =========================================================================
+  // 6. EVENT LISTENERS
+  // =========================================================================
+  function bindEvents() {
+    // Restore HF session token (sessionStorage only!)
+    try {
+      const savedTok = sessionStorage.getItem(SS_TOKEN_KEY);
+      if (savedTok) $("hfTokenInput").value = savedTok;
+    } catch (_) {}
+    $("hfTokenInput").addEventListener("input", (e) => {
+      try { sessionStorage.setItem(SS_TOKEN_KEY, e.target.value.trim()); } catch (_) {}
+    });
+    $("btnClearHfToken").addEventListener("click", () => {
+      $("hfTokenInput").value = "";
+      try { sessionStorage.removeItem(SS_TOKEN_KEY); } catch (_) {}
+    });
+
+    // HF Live Search debounce (350ms) + Enter + Org chips
+    $("hfQuery").addEventListener("input", (e) => {
+      clearTimeout(state.hfSearchTimer);
+      const val = e.target.value;
+      if (!val.trim()) { $("hfResults").classList.remove("open"); setHfStatus("", ""); return; }
+      if (extractDirectRepoId(val)) return; // Wait for button/Enter on direct paste or debounce nicely
+      state.hfSearchTimer = setTimeout(() => searchHuggingFace(val), 350);
+    });
+    $("hfQuery").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { clearTimeout(state.hfSearchTimer); searchHuggingFace($("hfQuery").value); }
+    });
+    $("btnHfSearch").addEventListener("click", () => { clearTimeout(state.hfSearchTimer); searchHuggingFace($("hfQuery").value); });
+    $("hfSort").addEventListener("change", () => { if ($("hfQuery").value.trim()) searchHuggingFace($("hfQuery").value); });
+    $("chkHfBaseOnly").addEventListener("change", () => { if ($("hfQuery").value.trim()) searchHuggingFace($("hfQuery").value); });
+
+    document.querySelectorAll(".hf-orgs .chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        $("hfQuery").value = btn.dataset.hforg;
+        searchHuggingFace(btn.dataset.hforg);
+      });
+    });
+
+    $("hfResults").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-act]");
+      if (btn) {
+        e.stopPropagation();
+        loadFromHF(btn.dataset.repo, btn.dataset.act === "compare");
+        return;
+      }
+      const row = e.target.closest(".hf-row[data-repo]");
+      if (row) loadFromHF(row.dataset.repo, false);
+    });
+
+    $("hfSavedBar").addEventListener("click", (e) => {
+      const del = e.target.closest("button[data-del-hf]");
+      if (del) { removeSavedHfModel(del.dataset.delHf); return; }
+      const load = e.target.closest("[data-load-hf]");
+      if (load) loadPreset(load.dataset.loadHf);
+    });
+
+    $("presetSelect").addEventListener("change", (e) => {
+      if (e.target.value !== "custom") loadPreset(e.target.value);
+    });
+    document.querySelectorAll(".quick-bar .chip").forEach(btn => {
+      btn.addEventListener("click", () => loadPreset(btn.dataset.preset));
+    });
+    $("btnOpenImport").addEventListener("click", () => {
+      $("importDetails").open = true;
+      $("txtImportJson").focus();
+    });
+
+    // Offline JSON Importer handlers
+    const runImport = (text) => {
+      const st = $("importStatus");
+      try {
+        const obj = JSON.parse(text);
+        const parsed = parseHFModelConfig(obj, null);
+        const p = computeArchitectureParams(parsed);
+        applyLoadedArch(parsed, "custom");
+        st.className = "import-status ok";
+        st.textContent = `✓ Cargado: ${parsed.name} (${parsed.archTag}) — ${fmtParams(p.totalParams)} tot${p.isMoE ? " / " + fmtParams(p.activeParams) + " act" : ""}, BF16 ${(p.totalParams*2/1e9).toFixed(1)} GB`;
+      } catch (err) {
+        st.className = "import-status err";
+        st.textContent = `✗ Error al parsear JSON: ${err.message}`;
+      }
+    };
+    $("btnParseJson").addEventListener("click", () => runImport($("txtImportJson").value));
+    $("fileImportJson").addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { $("txtImportJson").value = String(reader.result || ""); runImport($("txtImportJson").value); };
+      reader.readAsText(file);
+    });
+    $("btnLoadSampleJson").addEventListener("click", () => {
+      const sample = {
+        _name_or_path: "Qwen/Qwen4-35B-A3B",
+        text_config: {
+          num_hidden_layers: 40, full_attention_interval: 4, hidden_size: 2048,
+          moe_intermediate_size: 512, shared_expert_intermediate_size: 512,
+          num_experts: 256, num_experts_per_tok: 8, num_attention_heads: 16,
+          num_key_value_heads: 2, head_dim: 256, attn_output_gate: true,
+          partial_rotary_factor: 0.25, linear_num_key_heads: 16, linear_num_value_heads: 32,
+          linear_key_head_dim: 128, vocab_size: 248320, max_position_embeddings: 1048576
+        }
+      };
+      $("txtImportJson").value = JSON.stringify(sample, null, 2);
+      runImport($("txtImportJson").value);
+    });
+
+    const setMode = (m) => {
+      state.mode = m;
+      $("btnModeKKT").classList.toggle("active", m === "kkt");
+      $("btnModeManual").classList.toggle("active", m === "manual");
+      $("kktCard").classList.toggle("hidden", m !== "kkt");
+      $("manualCard").classList.toggle("hidden", m !== "manual");
+      renderAll();
+    };
+    $("btnModeKKT").addEventListener("click", () => setMode("kkt"));
+    $("btnModeManual").addEventListener("click", () => setMode("manual"));
+
+    $("sldTargetKL").addEventListener("input", (e) => { state.targetKL = sliderToKL(parseFloat(e.target.value)); renderAll(); });
+    $("sldTargetVRAM").addEventListener("input", (e) => {
+      state.targetKL = solveKKTForTargetVRAM(state.arch, getEnvCfg(), parseFloat(e.target.value)).kl_total;
+      renderAll();
+    });
+    $("btnKnee").addEventListener("click", () => { state.targetKL = solveParetoKnee(state.arch, getEnvCfg()).kl_total; renderAll(); });
+    $("btnFit1x3090").addEventListener("click", () => {
+      state.TP = 1; $("selTP").value = "1";
+      state.targetKL = solveKKTForTargetVRAM(state.arch, getEnvCfg(), 23.0).kl_total;
+      renderAll();
+    });
+    $("btnFit2x3090").addEventListener("click", () => {
+      state.TP = 2; $("selTP").value = "2";
+      state.targetKL = solveKKTForTargetVRAM(state.arch, getEnvCfg(), 46.0).kl_total;
+      renderAll();
+    });
+    $("btnHighQ").addEventListener("click", () => { state.targetKL = 0.05; renderAll(); });
+    $("btnSnapKKT").addEventListener("click", () => {
+      const k = solveParetoKnee(state.arch, getEnvCfg());
+      state.b2 = k.b2; state.b3 = k.b3; state.b4 = k.b4; state.c_kv = k.c_kv;
+      renderAll();
+    });
+
+    $("sldB2").addEventListener("input", e => { state.b2 = parseFloat(e.target.value); renderAll(); });
+    $("sldB3").addEventListener("input", e => { state.b3 = parseFloat(e.target.value); renderAll(); });
+    $("sldB4").addEventListener("input", e => { state.b4 = parseFloat(e.target.value); renderAll(); });
+    $("sldCkv").addEventListener("input", e => { state.c_kv = parseInt(e.target.value, 10); renderAll(); });
+    $("sldCtx").addEventListener("input", e => { state.T_ctx = Math.round(Math.pow(2, parseFloat(e.target.value))); renderAll(); });
+    $("sldBatch").addEventListener("input", e => { state.B = parseInt(e.target.value, 10); renderAll(); });
+    $("selKvDtype").addEventListener("change", e => {
+      state.kvMode = normalizeKvMode({ kvMode: e.target.value });
+      if (KV_MODE_SPECS[state.kvMode] && KV_MODE_SPECS[state.kvMode].usesTransMLA) {
+        const p = computeArchitectureParams(state.arch);
+        const ckvMax = Math.max(64, p.d_kv_nope_max || 512);
+        if (state.c_kv >= ckvMax && p.native_mla_ckv === 0) state.c_kv = Math.min(ckvMax, 768);
+      }
+      renderAll();
+    });
+    $("selTP").addEventListener("change", e => { state.TP = parseInt(e.target.value, 10); renderAll(); });
+    $("chkSoliton").addEventListener("change", e => { state.soliton = e.target.checked; renderAll(); });
+    $("chkPESQ").addEventListener("change", e => { state.pesq = e.target.checked; renderAll(); });
+    $("chkOffload").addEventListener("change", e => { state.offload = e.target.checked; renderAll(); });
+    $("chkEngramOffload").addEventListener("change", e => { state.engramOffload = e.target.checked; renderAll(); });
+    $("chkGdnFP32").addEventListener("change", e => { state.gdnFP32 = e.target.checked; renderAll(); });
+    $("btnRestoreFP32").addEventListener("click", () => { state.gdnFP32 = true; $("chkGdnFP32").checked = true; renderAll(); });
+
+    $("btnYKL").addEventListener("click", () => { state.yAxis = "kl"; $("btnYKL").classList.add("active"); $("btnYQual").classList.remove("active"); renderAll(); });
+    $("btnYQual").addEventListener("click", () => { state.yAxis = "qual"; $("btnYQual").classList.add("active"); $("btnYKL").classList.remove("active"); renderAll(); });
+    $("btnXZoom").addEventListener("click", () => { state.xZoom = "opt"; $("btnXZoom").classList.add("active"); $("btnXFull").classList.remove("active"); renderAll(); });
+    $("btnXFull").addEventListener("click", () => { state.xZoom = "full"; $("btnXFull").classList.add("active"); $("btnXZoom").classList.remove("active"); renderAll(); });
+
+    const archMap = [
+      ["inLgdn", "L_gdn"], ["inLfa", "L_fa"], ["inD", "D"], ["inDff", "D_ff"],
+      ["inHk", "H_k"], ["inHv", "H_v"], ["inDk", "d_k"], ["inHq", "H_q"],
+      ["inHkv", "H_kv"], ["inDh", "d_h"], ["inFrope", "f_rope"], ["inV", "V"],
+      ["inE", "E"], ["inTopK", "top_k"], ["inDexp", "D_exp"], ["inDsh", "D_sh"],
+      ["inNativeMla", "native_mla_ckv"], ["inSwaRatio", "swa_ratio"], ["inSwaWin", "swa_window"], ["inLdense", "L_dense"]
+    ];
+    for (const [elId, prop] of archMap) {
+      $(elId).addEventListener("input", (e) => {
+        const val = parseFloat(e.target.value);
+        if (!isNaN(val)) {
+          state.arch[prop] = val;
+          if (prop === "d_k") state.arch.d_v = val;
+          state.arch.L_ffn_override = null;
+          state.arch.hf_safetensors_total = 0;
+          state.presetId = "custom";
+          $("presetSelect").value = "custom";
+          renderAll();
+        }
+      });
+    }
+
+    const svg = $("paretoSvg");
+    const tip = $("chartTooltip");
+    svg.addEventListener("mousemove", (e) => {
+      const m = svg._meta;
+      if (!m || !m.curveSol.length) return;
+      const rect = svg.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * m.W;
+      const my = ((e.clientY - rect.top) / rect.height) * m.H;
+      if (mx < m.pad.l || mx > m.W - m.pad.r || my < m.pad.t || my > m.H - m.pad.b) {
+        tip.style.display = "none"; return;
+      }
+      const xGB = m.minX + ((mx - m.pad.l) / m.pw) * (m.maxX - m.minX);
+      let best = m.curveSol[0], bestDist = Infinity;
+      for (const pt of m.curveSol) {
+        const d = Math.abs(pt.M_total - xGB);
+        if (d < bestDist) { bestDist = d; best = pt; }
+      }
+      tip.innerHTML = `<div style="color:var(--teal);font-weight:700;margin-bottom:3px;">Óptimo KKT @ ${best.M_total.toFixed(2)} GB</div>
+        <div>ΔKL: <b>${best.kl_total.toFixed(3)} nats</b> (Q=${best.qualPct.toFixed(1)}%)</div>
+        <div>Pesos: ${best.M_weights.toFixed(2)} GB (${best.effBpwTotal.toFixed(2)} bpw)</div>
+        <div>b₂*=${best.b2.toFixed(2)} · b₃*=${best.b3.toFixed(2)} · b₄*=${best.b4.toFixed(2)}</div>
+        <div>c<sub>kv</sub>*=${best.c_kv} · KV=${best.M_kv.toFixed(2)} GB</div>`;
+      tip.style.display = "block";
+      tip.style.left = Math.min(rect.width - 230, Math.max(10, e.clientX - rect.left + 14)) + "px";
+      tip.style.top = Math.max(10, e.clientY - rect.top - 10) + "px";
+    });
+    svg.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+    svg.addEventListener("click", (e) => {
+      const m = svg._meta;
+      if (!m) return;
+      const rect = svg.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * m.W;
+      if (mx < m.pad.l || mx > m.W - m.pad.r) return;
+      const xGB = m.minX + ((mx - m.pad.l) / m.pw) * (m.maxX - m.minX);
+      const r = solveKKTForTargetVRAM(state.arch, getEnvCfg(), xGB);
+      state.targetKL = r.kl_total;
+      if (state.mode === "manual") { state.b2 = r.b2; state.b3 = r.b3; state.b4 = r.b4; state.c_kv = r.c_kv; }
+      renderAll();
+    });
+
+    document.querySelectorAll(".cat-toolbar .chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".cat-toolbar .chip").forEach(x => x.classList.remove("active"));
+        btn.classList.add("active");
+        state.catFam = btn.dataset.fam;
+        renderCatalogTable();
+      });
+    });
+    $("catSearch").addEventListener("input", e => { state.catSearch = e.target.value; renderCatalogTable(); });
+    document.querySelectorAll("thead th[data-sort]").forEach(th => {
+      th.addEventListener("click", () => {
+        const k = th.dataset.sort;
+        if (state.catSort === k) state.catAsc = !state.catAsc;
+        else { state.catSort = k; state.catAsc = true; }
+        renderCatalogTable();
+      });
+    });
+    $("catBody").addEventListener("click", (e) => {
+      const del = e.target.closest("button[data-del-hf]");
+      if (del) { e.stopPropagation(); removeSavedHfModel(del.dataset.delHf); return; }
+      const tr = e.target.closest("tr[data-id]");
+      if (tr) {
+        loadPreset(tr.dataset.id);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+  }
+
+  populatePresetSelect();
+  renderSavedHfBar();
+  bindEvents();
+  loadPreset("qwen38_27b");
+})(typeof window !== "undefined" ? window : globalThis);
+</script>
+</body>
+</html>
