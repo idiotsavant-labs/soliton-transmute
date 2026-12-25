@@ -76,7 +76,7 @@ testspane-run --nombre "soliton-perfilar-27b" --pasos "inspeccionar,perfilar,res
 - **Solitonic KV Cache Master Monograph:** [docs/INVESTIGACION_KV_SOLITONICA_COMPLETA.md](docs/INVESTIGACION_KV_SOLITONICA_COMPLETA.md) ([base analysis](docs/kv_cache_solitonica.md) · [`Gemini Carbon High` audit & code/test blueprints](docs/kv_cache_solitonica_revision_y_codigo.md))
 - **Pareto VRAM Theory & Interactive HTML5 Simulator (19 Dec-2026 frontier models + 1-click Live HuggingFace search + 7 Solitonic KV modes):**
   - Theory: [docs/teoria_pareto_vram_soliton.md](docs/teoria_pareto_vram_soliton.md)
-  - Interactive UI (opens directly via `file://` or `python3 scripts/servir_simulador.py`): [docs/simulador_pareto_vram.html](docs/simulador_pareto_vram.html)
+  - Interactive UI (1-click live app via GitHub Pages): **[Abrir Simulador Pareto VRAM](https://idiotsavant-labs.github.io/soliton-transmute/simulador_pareto_vram.html)** *(source: [docs/simulador_pareto_vram.html](docs/simulador_pareto_vram.html) · también abre offline vía `file://` o `python3 scripts/servir_simulador.py`)*
 - **Apple Silicon (Metal 3/4, MLX & GGUF) Optimization Blueprint:** [docs/apple_metal_optimizacion.md](docs/apple_metal_optimizacion.md)
 - **Google Colab Blackwell 6000 (`G4`, 96 GB) 1-Click Notebook + Pinggy Pro SSH & Live Dashboard:**
   - Notebook: [notebooks/colab_blackwell_96gb_pinggy.ipynb](notebooks/colab_blackwell_96gb_pinggy.ipynb)
