@@ -36,6 +36,7 @@ def parse_endpoint(ep: str) -> tuple[str, int]:
 def ssh_base_args(host: str, port: int, key: str, user: str) -> list[str]:
     return [
         "ssh",
+        "-4",
         "-i", key,
         "-p", str(port),
         "-o", "StrictHostKeyChecking=no",
@@ -63,7 +64,7 @@ def run_sync(host: str, port: int, key: str, user: str, remote_dir: str) -> int:
     if mkdir_rc != 0:
         return mkdir_rc
     ssh_e = (
-        f"ssh -i {shlex.quote(key)} -p {port} "
+        f"ssh -4 -i {shlex.quote(key)} -p {port} "
         "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ServerAliveInterval=20"
     )
     cmd = [
