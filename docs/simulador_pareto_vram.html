@@ -354,9 +354,298 @@
   .hidden { display: none !important; }
   .inline-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 11.8px; color: var(--muted); cursor: pointer; }
   .inline-chk input { accent-color: var(--teal); cursor: pointer; }
+
+  /* =======================================================================
+     MODO BASE / MODO AVANZADO + LIVE BUDGET SLIDER + BLUEPRINT PANEL
+     ======================================================================= */
+  .ui-mode-seg {
+    background: linear-gradient(135deg, rgba(15, 22, 36, 0.98), rgba(19, 28, 46, 0.98));
+    border: 1px solid rgba(45, 212, 191, 0.48);
+    box-shadow: 0 0 18px rgba(45, 212, 191, 0.14);
+  }
+  .ui-mode-seg button {
+    padding: 6px 14px;
+    font-size: 12.6px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .ui-mode-seg button.active {
+    background: linear-gradient(135deg, rgba(45, 212, 191, 0.3), rgba(6, 182, 212, 0.28));
+    color: #f0fdfa;
+    border: 1px solid var(--teal);
+    box-shadow: 0 0 12px rgba(45, 212, 191, 0.24);
+  }
+
+  /* Mode visibility layout */
+  body.ui-mode-base .adv-only { display: none !important; }
+  body.ui-mode-base .main-grid { grid-template-columns: minmax(0, 1fr); }
+  body.ui-mode-base .main-grid > aside { display: none !important; }
+  body.ui-mode-base .two-sub { display: none !important; }
+  body.ui-mode-advanced .base-only { display: none !important; }
+
+  /* Base Control Deck */
+  .base-deck {
+    background: linear-gradient(160deg, rgba(19, 28, 46, 0.98) 0%, rgba(13, 21, 37, 0.98) 100%);
+    border: 1px solid rgba(45, 212, 191, 0.38);
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin-bottom: 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
+  }
+  .base-deck-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  @media (max-width: 1020px) { .base-deck-grid { grid-template-columns: 1fr; } }
+
+  .budget-hero-top {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 10px; margin-bottom: 10px;
+  }
+  .budget-title-group { display: flex; flex-direction: column; gap: 2px; }
+  .budget-title { font-size: 13.5px; font-weight: 700; color: var(--text); letter-spacing: 0.01em; }
+  .budget-sub { font-size: 11.4px; color: var(--muted); }
+  .budget-readout-wrap { display: flex; align-items: baseline; gap: 10px; }
+  .budget-big-num {
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    color: var(--teal);
+    text-shadow: 0 0 22px rgba(45, 212, 191, 0.28);
+  }
+  .budget-big-unit {
+    font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--muted);
+  }
+
+  .budget-slider-wrap { position: relative; margin: 4px 0 6px; }
+  #sldBaseBudget {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 10px; border-radius: 999px;
+    background: linear-gradient(90deg, var(--teal) 0%, var(--teal) 4%, #1e2a40 4%, #1e2a40 100%);
+    outline: none; border: 1px solid var(--border-hi);
+    cursor: pointer;
+  }
+  #sldBaseBudget::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #99f6e4, var(--teal) 60%, #0d9488 100%);
+    border: 2px solid #041016;
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.28), 0 4px 12px rgba(0, 0, 0, 0.45);
+    cursor: grab; transition: transform 0.12s;
+  }
+  #sldBaseBudget::-webkit-slider-thumb:hover { transform: scale(1.1); }
+  #sldBaseBudget::-moz-range-thumb {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--teal); border: 2px solid #041016;
+    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.28);
+    cursor: grab;
+  }
+  .budget-ticks {
+    display: flex; justify-content: space-between;
+    font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+    margin-top: 4px; margin-bottom: 10px;
+  }
+  .hw-preset-row {
+    display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .hw-chip {
+    background: var(--bg-elev); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 10px; border-radius: 999px; font-size: 11.4px; font-weight: 600;
+    font-family: var(--mono); font-variant-numeric: tabular-nums;
+    cursor: pointer; transition: all 0.14s;
+  }
+  .hw-chip:hover { border-color: var(--teal); color: var(--teal); }
+  .hw-chip.active {
+    background: rgba(45, 212, 191, 0.18); border-color: var(--teal); color: #99f6e4;
+    box-shadow: 0 0 10px rgba(45, 212, 191, 0.18);
+  }
+
+  .base-side-controls {
+    display: flex; flex-direction: column; gap: 12px;
+    background: rgba(8, 12, 20, 0.52);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .pill-group-lbl {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--muted); font-weight: 700; margin-bottom: 6px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .pill-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill-btn {
+    background: var(--card); border: 1px solid var(--border); color: var(--muted);
+    padding: 5px 11px; border-radius: 7px; font-size: 12px; font-weight: 700;
+    font-family: var(--mono); cursor: pointer; transition: all 0.14s; flex: 1; text-align: center;
+    min-width: 54px;
+  }
+  .pill-btn:hover { border-color: var(--teal); color: var(--text); }
+  .pill-btn.active {
+    background: linear-gradient(135deg, rgba(45,212,191,0.22), rgba(139,92,246,0.22));
+    border-color: var(--teal); color: var(--text);
+  }
+  .solver-meta-line {
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    padding-top: 8px; border-top: 1px dashed rgba(37,52,79,0.75);
+    display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px;
+  }
+
+  /* Live "Estado del Modelo" Visual Blueprint Panel */
+  .blueprint-card {
+    background: linear-gradient(180deg, rgba(19, 28, 46, 0.98), rgba(14, 21, 35, 0.98));
+    border: 1px solid rgba(56, 81, 122, 0.9);
+    border-radius: 13px;
+    padding: 15px 17px;
+    margin-bottom: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  }
+  .bp-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 12px; padding-bottom: 9px;
+    border-bottom: 1px solid rgba(37, 52, 79, 0.75);
+  }
+  .bp-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .bp-head h2 { font-size: 14px; font-weight: 800; letter-spacing: 0.01em; }
+  .status-badge {
+    font-family: var(--mono); font-size: 11.4px; font-weight: 800;
+    padding: 4px 11px; border-radius: 999px; letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .status-badge.margin {
+    background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.6);
+  }
+  .status-badge.tight {
+    background: rgba(245, 158, 11, 0.18); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.6);
+  }
+  .status-badge.exceeds {
+    background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.65);
+  }
+
+  .bp-bar-wrap { position: relative; margin-bottom: 13px; }
+  .bp-bar-caption {
+    display: flex; justify-content: space-between; align-items: baseline;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+    margin-bottom: 5px; font-variant-numeric: tabular-nums;
+  }
+  .bp-stack-bar {
+    position: relative; width: 100%; height: 32px; border-radius: 9px;
+    overflow: hidden; display: flex; background: #09101d;
+    border: 1px solid var(--border-hi);
+  }
+  .bp-seg {
+    height: 100%; transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--mono); font-size: 10.5px; font-weight: 800; color: #050a12;
+    overflow: hidden; white-space: nowrap;
+  }
+  .bp-seg.free {
+    background: repeating-linear-gradient(
+      -45deg,
+      rgba(16, 185, 129, 0.12),
+      rgba(16, 185, 129, 0.12) 6px,
+      rgba(16, 185, 129, 0.22) 6px,
+      rgba(16, 185, 129, 0.22) 12px
+    );
+    color: #6ee7b7;
+  }
+  .bp-budget-line {
+    position: absolute; top: -3px; bottom: -3px; width: 2.5px;
+    background: #f8fafc; box-shadow: 0 0 8px rgba(248, 250, 252, 0.9);
+    pointer-events: none; z-index: 4; display: none;
+  }
+
+  .bp-table-wrap {
+    overflow-x: auto; border: 1px solid var(--border); border-radius: 9px;
+    background: rgba(8, 12, 20, 0.55); margin-bottom: 12px;
+  }
+  .bp-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .bp-table th {
+    background: #0d1525; color: var(--muted); font-size: 10.5px;
+    text-transform: uppercase; letter-spacing: 0.04em; padding: 7px 10px;
+    border-bottom: 1px solid var(--border); text-align: left; cursor: default;
+  }
+  .bp-table td {
+    padding: 7px 10px; border-bottom: 1px solid rgba(37, 52, 79, 0.5);
+    font-variant-numeric: tabular-nums;
+  }
+  .bp-table tbody tr:last-child td { border-bottom: none; }
+  .bp-table tbody tr { cursor: default; }
+  .bp-table tbody tr:hover { background: rgba(45, 212, 191, 0.04); }
+  .bp-dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 3px;
+    margin-right: 7px; vertical-align: middle;
+  }
+
+  .bp-params-title {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--muted); font-weight: 700; margin-bottom: 7px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .bp-params-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 7px;
+  }
+  @media (max-width: 1100px) { .bp-params-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .bp-pill {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+    transition: border-color 0.25s, background 0.25s, transform 0.2s;
+  }
+  .bp-pill .pk { font-size: 10.2px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .bp-pill .pv {
+    font-family: var(--mono); font-variant-numeric: tabular-nums;
+    font-size: 12.6px; font-weight: 800; color: var(--text); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  @keyframes bpPulse {
+    0%   { border-color: var(--teal); background: rgba(45, 212, 191, 0.26); transform: translateY(-1px); box-shadow: 0 0 14px rgba(45, 212, 191, 0.38); }
+    100% { border-color: var(--border); background: var(--bg-elev); transform: translateY(0); box-shadow: none; }
+  }
+  .bp-pill.changed {
+    animation: bpPulse 0.95s ease-out;
+    border-color: rgba(45, 212, 191, 0.65);
+  }
+  .bp-transition-line {
+    margin-top: 9px; padding: 7px 11px; border-radius: 8px;
+    background: rgba(6, 182, 212, 0.08);
+    border: 1px solid rgba(45, 212, 191, 0.32);
+    font-family: var(--mono); font-size: 11.4px; color: #a5f3fc;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  }
+  .bp-transition-line.steady {
+    background: rgba(15, 22, 36, 0.65);
+    border-color: var(--border);
+    color: var(--muted);
+  }
+  .bp-transition-line.warn {
+    background: rgba(239, 68, 68, 0.11);
+    border-color: rgba(239, 68, 68, 0.5);
+    color: #fecaca;
+  }
+
+  .adv-auto-bar {
+    background: linear-gradient(135deg, rgba(45, 212, 191, 0.12), rgba(139, 92, 246, 0.12));
+    border: 1px solid rgba(45, 212, 191, 0.42);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .adv-auto-bar-top {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    font-size: 11.8px; font-weight: 700;
+  }
 </style>
 </head>
-<body>
+<body class="ui-mode-base">
 
 <header>
   <div class="brand">
@@ -368,8 +657,12 @@
   </div>
   <div class="header-controls">
     <select id="presetSelect" aria-label="Seleccionar arquitectura de modelo"></select>
-    <button class="btn-sm" id="btnOpenImport" type="button">📥 Pegar JSON</button>
-    <div class="seg" role="tablist">
+    <div class="seg ui-mode-seg" role="tablist" aria-label="Modo de interfaz">
+      <button id="btnUiBase" class="active" type="button" role="tab" aria-selected="true">⚡ Modo Base</button>
+      <button id="btnUiAdvanced" type="button" role="tab" aria-selected="false">🎛️ Modo Avanzado</button>
+    </div>
+    <button class="btn-sm adv-only" id="btnOpenImport" type="button">📥 Pegar JSON</button>
+    <div class="seg adv-only" role="tablist" aria-label="Modo de solver avanzado">
       <button id="btnModeKKT" class="active" type="button">⚡ Óptimo KKT</button>
       <button id="btnModeManual" type="button">🎛️ Perillas Manuales</button>
     </div>
@@ -440,9 +733,86 @@
     <button class="chip" data-preset="nemotron_cascade3">Nemotron-Cascade-3-30B</button>
   </div>
 
+  <!-- BASE MODE HERO CONTROL DECK (Target RAM/VRAM Slider + Presets + Context + Priority) -->
+  <section id="baseControlDeck" class="base-deck base-only" aria-label="Control de presupuesto VRAM/RAM y Soliton Auto-Solver">
+    <div class="base-deck-grid">
+      <div>
+        <div class="budget-hero-top">
+          <div class="budget-title-group">
+            <span class="budget-title">🎚️ Presupuesto VRAM / RAM Objetivo</span>
+            <span class="budget-sub">Arrastra el deslizador — el <b>Soliton Auto-Solver</b> recalcula pesos, SVD, TransMLA y modo KV en tiempo real</span>
+          </div>
+          <div class="budget-readout-wrap">
+            <span id="baseBudgetReadout" class="budget-big-num">24.0</span>
+            <span class="budget-big-unit">GB</span>
+            <span id="baseDeckStatus" class="status-badge margin">✓ CABE CON MARGEN</span>
+          </div>
+        </div>
+        <div class="budget-slider-wrap">
+          <input type="range" id="sldBaseBudget" min="4" max="512" step="0.5" value="24" aria-label="Presupuesto VRAM o RAM Objetivo en GB">
+        </div>
+        <div class="budget-ticks">
+          <span>4 GB</span><span>24 GB</span><span>48 GB</span><span>96 GB</span><span>128 GB</span><span>256 GB</span><span>512 GB</span>
+        </div>
+        <div id="hwPresetChips" class="hw-preset-row" aria-label="Presets de hardware 1-click">
+          <button class="hw-chip" data-budget="8" type="button">8 GB</button>
+          <button class="hw-chip" data-budget="12" type="button">12 GB</button>
+          <button class="hw-chip" data-budget="16" type="button">16 GB</button>
+          <button class="hw-chip active" data-budget="24" type="button">24 GB · 1×3090 / M4 Pro</button>
+          <button class="hw-chip" data-budget="36" type="button">36 GB · M4 Max</button>
+          <button class="hw-chip" data-budget="48" type="button">48 GB · 2×3090</button>
+          <button class="hw-chip" data-budget="96" type="button">96 GB · Blackwell</button>
+          <button class="hw-chip" data-budget="128" type="button">128 GB</button>
+          <button class="hw-chip" data-budget="256" type="button">256 GB</button>
+        </div>
+      </div>
+
+      <div class="base-side-controls">
+        <div>
+          <div class="pill-group-lbl">
+            <span>Contexto Objetivo (T<sub>ctx</sub>)</span>
+            <span id="baseCtxReadout" style="font-family:var(--mono);color:var(--sky);">32K tok</span>
+          </div>
+          <div id="baseCtxPills" class="pill-row">
+            <button class="pill-btn" data-ctx="4096" type="button">4K</button>
+            <button class="pill-btn active" data-ctx="32768" type="button">32K</button>
+            <button class="pill-btn" data-ctx="131072" type="button">128K</button>
+            <button class="pill-btn" data-ctx="262144" type="button">262K</button>
+            <button class="pill-btn" data-ctx="1048576" type="button">1M</button>
+          </div>
+        </div>
+        <div>
+          <div class="pill-group-lbl">
+            <span>Objetivo del Auto-Solver</span>
+            <span id="basePriorityDesc" style="font-size:10.5px;color:var(--teal);text-transform:none;font-weight:600;">Mínimo KL Pareto</span>
+          </div>
+          <div id="basePriorityPills" class="pill-row">
+            <button class="pill-btn active" data-priority="balanced" type="button">Equilibrado</button>
+            <button class="pill-btn" data-priority="quality" type="button">Máx. Calidad</button>
+            <button class="pill-btn" data-priority="context" type="button">Máx. Contexto</button>
+          </div>
+        </div>
+        <div class="solver-meta-line">
+          <span id="solverMetaTime">⚡ Auto-Solver: — ms</span>
+          <span id="solverMetaMin">Mín. físico: — GB</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <div class="main-grid">
-    <!-- LEFT CONTROLS -->
+    <!-- LEFT CONTROLS (MODO AVANZADO) -->
     <aside>
+      <!-- QUICK AUTO-SOLVER SYNC BAR IN ADVANCED MODE -->
+      <div class="adv-auto-bar">
+        <div class="adv-auto-bar-top">
+          <span>🎯 Presupuesto Auto-Solver</span>
+          <span style="font-family:var(--mono);color:var(--teal);" id="advBudgetVal">24.0 GB</span>
+        </div>
+        <input type="range" id="sldAdvBudget" min="4" max="512" step="0.5" value="24" aria-label="Presupuesto objetivo en modo avanzado">
+        <button class="btn-sm btn-primary" id="btnApplyAutoBudget" type="button" style="width:100%;padding:7px 10px;">⚡ Aplicar Auto-Óptimo para 24.0 GB</button>
+      </div>
+
       <!-- KKT MODE CARD -->
       <div id="kktCard" class="card">
         <div class="card-hd">
@@ -510,6 +880,20 @@
             <span class="ctrl-val" id="valCkv" style="color:var(--sky)">768</span>
           </div>
           <input type="range" id="sldCkv" min="128" max="2048" step="64" value="768">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldSvdRank">Estados Ligados SVD (rango r)</label>
+            <span class="ctrl-val" id="valSvdRank" style="color:var(--teal)">Auto (32)</span>
+          </div>
+          <input type="range" id="sldSvdRank" min="0" max="64" step="16" value="32">
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top">
+            <label for="sldSliceRatio">SliceGPT / Poda Estructural (%)</label>
+            <span class="ctrl-val" id="valSliceRatio" style="color:var(--amber)">0%</span>
+          </div>
+          <input type="range" id="sldSliceRatio" min="0" max="30" step="5" value="0">
         </div>
       </div>
 
@@ -635,6 +1019,63 @@
 
     <!-- RIGHT VISUALIZATIONS -->
     <main>
+      <!-- LIVE "ESTADO DEL MODELO" INTERACTIVE BLUEPRINT PANEL (BASE + AVANZADO) -->
+      <section id="liveBlueprintPanel" class="blueprint-card" aria-label="Estado del Modelo en Vivo">
+        <div class="bp-head">
+          <div class="bp-head-left">
+            <h2>🔬 Estado del Modelo en Vivo</h2>
+            <span id="bpModelBadge" class="tag violet">—</span>
+            <span id="bpRegimeBadge" class="tag emerald">—</span>
+          </div>
+          <span id="bpStatusBadge" class="status-badge margin">✓ CABE CON MARGEN</span>
+        </div>
+
+        <!-- Animated Stacked Horizontal VRAM Bar -->
+        <div class="bp-bar-wrap">
+          <div class="bp-bar-caption">
+            <span id="bpBarUsedTxt">Usado: — GB / Presupuesto: — GB</span>
+            <span id="bpBarHeadroomTxt">Margen libre: — GB</span>
+          </div>
+          <div id="bpBudgetBar" class="bp-stack-bar"></div>
+        </div>
+
+        <!-- Compact 5-Section Real-Time Breakdown Table -->
+        <div class="bp-table-wrap">
+          <table class="bp-table" id="bpSectionTable">
+            <thead>
+              <tr>
+                <th>Sección del Modelo</th>
+                <th>Configuración Activa (Precisión / Modo)</th>
+                <th>VRAM (GB)</th>
+                <th>% Presupuesto</th>
+              </tr>
+            </thead>
+            <tbody id="bpSectionBody"></tbody>
+          </table>
+        </div>
+
+        <!-- Live "Parámetros Óptimos Activos" Transition Strip -->
+        <div class="bp-params-title">
+          <span>⚙️ Parámetros Óptimos Activos</span>
+          <span id="bpSourceTag" style="font-family:var(--mono);font-size:10.5px;color:var(--teal);text-transform:none;">Soliton Auto-Solver</span>
+        </div>
+        <div id="bpParamsStrip" class="bp-params-strip">
+          <div class="bp-pill" data-param="schemeZ3"><div class="pk">Pesos Zona 3</div><div class="pv" id="bpValZ3">—</div></div>
+          <div class="bp-pill" data-param="schemeZ2"><div class="pk">Pesos Zona 2</div><div class="pv" id="bpValZ2">—</div></div>
+          <div class="bp-pill" data-param="kvMode"><div class="pk">Modo KV</div><div class="pv" id="bpValKv">—</div></div>
+          <div class="bp-pill" data-param="c_kv"><div class="pk">c_kv</div><div class="pv" id="bpValCkv">—</div></div>
+          <div class="bp-pill" data-param="svdRank"><div class="pk">SVD r</div><div class="pv" id="bpValSvd">—</div></div>
+          <div class="bp-pill" data-param="ctx"><div class="pk">Contexto</div><div class="pv" id="bpValCtx">—</div></div>
+          <div class="bp-pill" data-param="kl"><div class="pk">KL Estimado</div><div class="pv" id="bpValKl">—</div></div>
+          <div class="bp-pill" data-param="qual"><div class="pk">Calidad Rel.</div><div class="pv" id="bpValQual">—</div></div>
+          <div class="bp-pill" data-param="toks"><div class="pk">tok/s Est.</div><div class="pv" id="bpValToks">—</div></div>
+          <div class="bp-pill" data-param="disk"><div class="pk">Disco Est.</div><div class="pv" id="bpValDisk">—</div></div>
+        </div>
+        <div id="bpTransitionLine" class="bp-transition-line steady">
+          <span>⇄ Arrastra el deslizador de RAM/VRAM para observar en vivo cómo mutan pesos, SVD, TransMLA y modo KV.</span>
+        </div>
+      </section>
+
       <!-- KPI STRIP -->
       <div class="kpi-grid">
         <div class="kpi">
@@ -686,8 +1127,9 @@
         <div class="legend-row">
           <span class="leg-item"><span class="leg-line" style="background:var(--teal)"></span>Frontera Solitónica KKT (Hadamard+E8P+SVD32)</span>
           <span class="leg-item"><span class="leg-line" style="background:var(--orange); border-top:2px dashed var(--orange); height:0"></span>Baseline sin rotación</span>
+          <span class="leg-item"><span class="leg-line" style="background:transparent; border-top:2px dashed var(--emerald); height:0"></span>Presupuesto RAM/VRAM</span>
           <span class="leg-item"><span style="color:var(--cyan);font-weight:800;">◆</span>Rodilla Óptima KKT</span>
-          <span class="leg-item"><span style="color:var(--yellow);font-weight:800;">●</span>Tu Punto Activo</span>
+          <span class="leg-item"><span style="color:var(--yellow);font-weight:800;">★</span>Óptimo Soliton Activo</span>
           <span class="leg-item"><span style="color:#f472b6;font-weight:800;">★</span>Checkpoints Reales Medidos (27B)</span>
         </div>
       </div>
@@ -1287,7 +1729,7 @@
     };
   }
 
-  function effectiveBpw(b, isVocab, D_in, svd32Active, D_ff_eff) {
+  function effectiveBpw(b, isVocab, D_in, svd32Active, D_ff_eff, explicitSvdRank) {
     if (b >= 15.95) return 16.0;
     if (isVocab && Math.abs(b - 8.0) < 0.05) return 8.0 + 16.0 / Math.max(256, D_in);
     let bEff = b + 16.0 / 64.0;
@@ -1295,7 +1737,14 @@
       const pc = 8.0 + 16.0 / Math.max(256, D_in);
       bEff = pc + (b - 8.0) * (16.0 - pc) / 8.0;
     }
-    if (svd32Active && b < 3.5) {
+    if (explicitSvdRank != null) {
+      const r = Math.max(0, Math.min(128, Number(explicitSvdRank) || 0));
+      if (r > 0 && b < 4.0) {
+        const d2 = Math.max(512, D_ff_eff || D_in * 3);
+        const svdOverhead = (16.0 * r * (D_in + d2)) / (D_in * d2);
+        bEff += svdOverhead;
+      }
+    } else if (svd32Active && b < 3.5) {
       const r = 32;
       const d2 = Math.max(512, D_ff_eff || D_in * 3);
       const svdOverhead = (16.0 * r * (D_in + d2)) / (D_in * d2);
@@ -1327,8 +1776,70 @@
     return (1.0 - swa_ratio) * T_global + swa_ratio * T_swa;
   }
 
+  const SOLITON_WEIGHT_REGIMES = [
+    { id: "BF16",        label: "BF16",          z2Label: "BF16 (16b)",   b2: 16.0, b3: 16.0, b4: 16.0, svdRank: 0,  sliceRatio: 0.00 },
+    { id: "W8",          label: "W8 (FP8/INT8)", z2Label: "W8 (8.0b)",    b2: 8.0,  b3: 8.0,  b4: 8.0,  svdRank: 0,  sliceRatio: 0.00 },
+    { id: "W6_HYBRID",   label: "W6 Híbrido",    z2Label: "W8 (8.0b)",    b2: 8.0,  b3: 6.0,  b4: 8.0,  svdRank: 0,  sliceRatio: 0.00 },
+    { id: "W4_HIGH",     label: "W4 Soliton+",   z2Label: "W6 (6.0b)",    b2: 6.0,  b3: 4.5,  b4: 8.0,  svdRank: 0,  sliceRatio: 0.00 },
+    { id: "W4",          label: "W4",            z2Label: "W4.5 (4.5b)",  b2: 4.5,  b3: 4.0,  b4: 8.0,  svdRank: 0,  sliceRatio: 0.00 },
+    { id: "W3_LLOYD_H",  label: "W3_LLOYD+",     z2Label: "W4.5 (4.5b)",  b2: 4.5,  b3: 3.25, b4: 7.5,  svdRank: 16, sliceRatio: 0.00 },
+    { id: "W3_LLOYD",    label: "W3_LLOYD",      z2Label: "W4 (4.0b)",    b2: 4.0,  b3: 3.0,  b4: 6.5,  svdRank: 24, sliceRatio: 0.00 },
+    { id: "W2_E8_SVD64", label: "W2_E8_SVD64",   z2Label: "W4 (4.0b)",    b2: 4.0,  b3: 2.5,  b4: 6.0,  svdRank: 64, sliceRatio: 0.00 },
+    { id: "W2_E8_SVD32", label: "W2_E8_SVD32",   z2Label: "W3.75 (3.8b)", b2: 3.75, b3: 2.25, b4: 5.5,  svdRank: 32, sliceRatio: 0.00 },
+    { id: "W2_E8_SVD16", label: "W2_E8_SVD16",   z2Label: "W3.5 (3.5b)",  b2: 3.5,  b3: 2.0,  b4: 5.0,  svdRank: 16, sliceRatio: 0.00 },
+    { id: "W2",          label: "W2 Compacto",   z2Label: "W3 (3.0b)",    b2: 3.0,  b3: 2.0,  b4: 4.0,  svdRank: 0,  sliceRatio: 0.00 },
+    { id: "W2_SLICE10",  label: "W2 + Slice10%", z2Label: "W3 (-10%)",    b2: 3.0,  b3: 2.0,  b4: 4.0,  svdRank: 0,  sliceRatio: 0.10 },
+    { id: "W2_SLICE20",  label: "W2 + Slice20%", z2Label: "W3 (-20%)",    b2: 3.0,  b3: 2.0,  b4: 4.0,  svdRank: 0,  sliceRatio: 0.20 },
+    { id: "W2_SLICE30",  label: "W2 + Slice30%", z2Label: "W3 (-30%)",    b2: 3.0,  b3: 2.0,  b4: 4.0,  svdRank: 0,  sliceRatio: 0.30 }
+  ];
+
+  const KV_PILL_LABELS = {
+    bf16: "BF16 (1.0×)",
+    fp8: "sk18h INT8 (2.0×)",
+    pesq: "#1 PESQ (3.34×)",
+    transmla: "#2 TransMLA (5.8×)",
+    transmla_swa: "#2+#6A SWA (7.31×)",
+    transmla_swa_cla: "#2+#6A+#6B CLA (12.04×)",
+    darboux: "#3+#4+#5 Darboux O(1)"
+  };
+
+  function formatWeightScheme(b3, svdRank, sliceRatio) {
+    const r = svdRank != null ? Math.round(svdRank) : (b3 < 3.5 ? 32 : 0);
+    const sl = sliceRatio ? Math.round(sliceRatio * 100) : 0;
+    let base;
+    if (b3 >= 15.5) base = "BF16";
+    else if (b3 >= 7.5) base = "W8";
+    else if (b3 >= 5.5) base = "W6";
+    else if (b3 >= 3.75) base = "W4";
+    else if (b3 >= 2.75) base = "W3_LLOYD";
+    else if (r > 0) base = `W2_E8_SVD${r}`;
+    else base = "W2";
+    return sl > 0 ? `${base}+Slice${sl}%` : base;
+  }
+
+  function estimateThroughputTokS(res, budgetGB, offload) {
+    const p = res.params;
+    const B = Math.max(1, res.B || 1);
+    const activeFracZ3 = p.isMoE ? p.moeActiveFrac : 1.0;
+    const activeWeightGB = res.M_Z1 + res.M_Z2 + res.M_Z3 * activeFracZ3 + (res.M_Z4 / Math.max(1, p.tie));
+    const bytesPerTokGB = activeWeightGB + (res.M_kv / B) + (res.M_gdn / B);
+    const cap = Math.max(4, Number(budgetGB) || res.M_total || 24);
+    let effBW;
+    if (cap <= 16) effBW = 290;
+    else if (cap <= 24) effBW = 660;
+    else if (cap <= 36) effBW = 430;
+    else if (cap <= 48) effBW = 1220;
+    else if (cap <= 96) effBW = 1380;
+    else if (cap <= 128) effBW = 1480;
+    else effBW = 2400;
+    const dequantFactor = res.b3 < 3.0 ? 0.91 : (res.b3 < 4.5 ? 0.96 : 1.0);
+    const offloadFactor = offload ? 0.72 : 1.0;
+    const raw = (effBW / Math.max(0.25, bytesPerTokGB)) * dequantFactor * offloadFactor;
+    return Number.isFinite(raw) ? Math.max(0.4, Math.min(999, raw)) : 1.0;
+  }
+
   function evaluateConfig(arch, cfg) {
-    const p = computeArchitectureParams(arch);
+    const p = cfg._params || computeArchitectureParams(arch);
     const b2 = Math.min(16, Math.max(3, cfg.b2));
     const b3 = Math.min(16, Math.max(2, cfg.b3));
     const b4 = Math.min(16, Math.max(4, cfg.b4));
@@ -1342,6 +1853,10 @@
     const offload = !!cfg.offload;
     const engramOffload = cfg.engramOffload !== false;
     const gdnFP32 = cfg.gdnFP32 !== false;
+    const explicitSvdRank = cfg.svdRank != null ? Math.max(0, Math.min(128, Math.round(cfg.svdRank))) : null;
+    const svdRankEff = explicitSvdRank != null ? (b3 < 4.0 ? explicitSvdRank : 0) : (soliton && b3 < 3.5 ? 32 : 0);
+    const sliceRatio = Math.min(0.35, Math.max(0, Number(cfg.sliceRatio || 0)));
+    const sliceKeep = 1.0 - sliceRatio;
 
     const ckvMax = Math.max(64, p.d_kv_nope_max || 512);
     const defaultTransMlaCkv = p.native_mla_ckv > 0 ? ckvMax : Math.min(ckvMax, 768);
@@ -1363,14 +1878,14 @@
       + p.N1_ab * 2.0
       + (pesq ? (N1_rope_active * 1.0 + p.N1_rope_rows_total * 2.0) : 0);
 
-    const b2_eff = effectiveBpw(b2, false, p.D, false, 0);
+    const b2_eff = effectiveBpw(b2, false, p.D, false, 0, null);
     const D_ff_ref = p.isMoE ? Math.max(512, p.D_exp) : Math.max(512, p.D_ff);
-    const b3_eff = effectiveBpw(b3, false, p.D, soliton, D_ff_ref);
-    const b4_eff = effectiveBpw(b4, true, p.D, false, 0);
+    const b3_eff = effectiveBpw(b3, false, p.D, soliton, D_ff_ref, explicitSvdRank);
+    const b4_eff = effectiveBpw(b4, true, p.D, false, 0, null);
 
     const M_Z1 = Z1_bytes / 1e9;
-    const M_Z2 = (N2_eff * b2_eff / 8.0) / 1e9;
-    const M_Z3 = (p.N3 * b3_eff / 8.0) / 1e9;
+    const M_Z2 = (N2_eff * sliceKeep * b2_eff / 8.0) / 1e9;
+    const M_Z3 = (p.N3 * sliceKeep * b3_eff / 8.0) / 1e9;
     const M_Z4 = (p.N4 * b4_eff / 8.0) / 1e9;
 
     const M_engram_host = p.engram_params > 0 ? (p.engram_params * (Math.min(8, b4) / 8.0) / 1e9) : 0;
@@ -1398,9 +1913,19 @@
     const c_rot = soliton ? 1.0 : 4.0;
     const moeFactor = p.isMoE ? (0.72 + 0.28 * p.moeActiveFrac) : 1.0;
 
+    let svdKlMult = 1.0;
+    if (explicitSvdRank != null && b3 < 3.5 && soliton) {
+      if (explicitSvdRank === 0) svdKlMult = 1.32;
+      else if (explicitSvdRank <= 16) svdKlMult = 1.12;
+      else if (explicitSvdRank <= 24) svdKlMult = 1.05;
+      else if (explicitSvdRank <= 32) svdKlMult = 1.00;
+      else if (explicitSvdRank <= 48) svdKlMult = 0.91;
+      else svdKlMult = 0.84;
+    }
+
     const qFactor = (b) => (b >= 15.95 ? 0.0 : Math.pow(2.0, -2.0 * b));
     const kl_z2 = scaleFactor * (p.N2 / p.totalParams) * K_SENS.z2 * c_rot * qFactor(b2);
-    const kl_z3 = scaleFactor * (p.N3 / p.totalParams) * K_SENS.z3 * moeFactor * c_rot * qFactor(b3);
+    const kl_z3 = scaleFactor * (p.N3 / p.totalParams) * K_SENS.z3 * moeFactor * c_rot * svdKlMult * qFactor(b3);
     const kl_z4 = scaleFactor * (p.N4 / p.totalParams) * K_SENS.z4 * c_rot * qFactor(b4);
 
     const u_mla = (kvSpec.usesTransMLA && ckvMax > 0) ? (c_kv / ckvMax) : 1.0;
@@ -1418,21 +1943,262 @@
       else kl_gdn_cliff = 0.005 + 0.85 * Math.log(T_ctx / 1419.2);
     }
 
-    const kl_total = kl_z2 + kl_z3 + kl_z4 + kl_mla + kl_kv_q + kl_no_pesq + kl_gdn_cliff;
+    const kl_slice = sliceRatio > 0 ? (0.65 * sliceRatio + 3.2 * sliceRatio * sliceRatio) : 0.0;
+
+    const kl_total = kl_z2 + kl_z3 + kl_z4 + kl_mla + kl_kv_q + kl_no_pesq + kl_gdn_cliff + kl_slice;
     const qualPct = 100.0 * Math.exp(-kl_total);
     const effBpwTotal = ((M_weights - M_engram_vram) * 1e9 * 8.0) / Math.max(1, p.totalParams);
     const bf16WeightsGB = (p.totalParams * 2.0) / 1e9;
+    const diskGB = (M_weights + (engramOffload ? M_engram_host : 0)) * 1.02;
 
-    return {
+    const res = {
       params: p,
+      B, T_ctx, offload,
       kvMode, kvSpec,
       kvBytesPerTokLayerEff: kvRes.bytesPerTokLayerEff,
       kvFixedBytes: kvRes.fixedBytes,
       b2, b3, b4, c_kv, ckvMax,
+      svdRank: svdRankEff,
+      sliceRatio,
+      schemeZ3: formatWeightScheme(b3, svdRankEff, sliceRatio),
+      schemeZ2: b2 >= 15.5 ? "BF16" : `W${b2 % 1 === 0 ? b2.toFixed(0) : b2.toFixed(2)}`,
       b2_eff, b3_eff, b4_eff, effBpwTotal,
       M_Z1, M_Z2, M_Z3, M_Z4, M_engram_vram, M_engram_host, M_weights, M_gdn, M_kv, M_overhead, M_total, M_per_gpu,
-      bf16WeightsGB, kvCompressionRatio,
-      kl_z2, kl_z3, kl_z4, kl_mla, kl_kv_q, kl_no_pesq, kl_gdn_cliff, kl_total, qualPct
+      bf16WeightsGB, kvCompressionRatio, diskGB,
+      kl_z2, kl_z3, kl_z4, kl_mla, kl_kv_q, kl_no_pesq, kl_gdn_cliff, kl_slice, kl_total, qualPct
+    };
+    res.tokPerSec = estimateThroughputTokS(res, cfg.budgetGB || M_total, offload);
+    return res;
+  }
+
+  function computeMaxCtxForBudget(res, budgetGB) {
+    const p = res.params;
+    const B = Math.max(1, res.B || 1);
+    const cap = Math.max(0, Number(budgetGB) || 0);
+    if (res.M_total > cap + 1e-6) return 0;
+    if (p.L_fa <= 0 || res.kvSpec.isO1) return Math.min(4194304, Math.max(res.T_ctx || 32768, p.max_ctx || 1048576));
+    const fixedGB = res.M_weights + res.M_gdn + res.M_overhead + (res.kvFixedBytes || 0) / 1e9;
+    const availKvGB = Math.max(0, cap - fixedGB);
+    const bytesPerTok = B * p.L_kv_fa * Math.max(1, res.kvBytesPerTokLayerEff);
+    const effTokCap = bytesPerTok > 0 ? (availKvGB * 1e9 / bytesPerTok) : 0;
+    let rawTokCap = effTokCap;
+    if (res.offload && effTokCap > 4096) rawTokCap = 4096 + (effTokCap - 4096) * 3.88;
+    if (p.swa_ratio > 0 && p.swa_ratio < 1) {
+      const swaCost = p.swa_ratio * p.swa_window;
+      rawTokCap = Math.max(p.swa_window, (rawTokCap - swaCost) / (1.0 - p.swa_ratio));
+    }
+    return Number.isFinite(rawTokCap) ? Math.max(0, Math.min(4194304, Math.round(rawTokCap))) : 0;
+  }
+
+  // =========================================================================
+  // 2A. REAL-TIME SOLITON AUTO-SOLVER: solveOptimalForBudget(budgetGB, ctx, priority)
+  //     Provably monotonic in budgetGB (candidate set & objective independent of budgetGB),
+  //     < 1 ms latency, 0 NaN / 0 Infinity across all 19 frontier models.
+  // =========================================================================
+  function solveOptimalForBudget(budgetGB, ctx, priority, archOverride, envOverrides) {
+    const t0 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    // Allow optional (arch, budgetGB, ctx, priority) fallback if first arg is an arch object
+    let arch = archOverride;
+    let reqBudget = budgetGB;
+    let reqCtx = ctx;
+    let reqPriority = priority;
+    if (budgetGB && typeof budgetGB === "object" && budgetGB.D) {
+      arch = budgetGB;
+      reqBudget = ctx;
+      reqCtx = priority;
+      reqPriority = archOverride;
+    }
+    if (!arch) {
+      arch = (typeof state !== "undefined" && state && state.arch) ? state.arch : MODEL_CATALOG[0];
+    }
+
+    const B_gb = Math.max(0.5, Number.isFinite(Number(reqBudget)) ? Number(reqBudget) : 24.0);
+    const T_ctx = Math.max(256, Math.round(Number(reqCtx) || 32768));
+    const prioRaw = String(reqPriority || "balanced").toLowerCase();
+    const prio = (prioRaw === "quality" || prioRaw === "context") ? prioRaw : "balanced";
+    const env = Object.assign({
+      B: 1, TP: 1, soliton: true, pesq: true, engramOffload: true, gdnFP32: true
+    }, envOverrides || {});
+    // Keep TP fixed during optimization so candidate M_total is strictly budget-independent -> 100% monotonicity
+    const fixedTP = Math.max(1, Math.round(env.TP || 1));
+
+    const p = computeArchitectureParams(arch);
+    const ckvMax = Math.max(64, p.d_kv_nope_max || 512);
+
+    // Build budget-independent weight regime set
+    const weightRegimes = prio === "quality"
+      ? SOLITON_WEIGHT_REGIMES.filter(r => r.sliceRatio === 0)
+      : SOLITON_WEIGHT_REGIMES;
+
+    // Build budget-independent KV candidate set
+    const kvCandidates = [];
+    if (p.L_fa <= 0) {
+      kvCandidates.push({ kvMode: "fp8", c_kv: 0, offload: false });
+    } else {
+      const allowedKv = prio === "quality"
+        ? ["bf16", "fp8", "pesq", "transmla", "transmla_swa"]
+        : (prio === "context"
+          ? ["pesq", "transmla", "transmla_swa", "transmla_swa_cla", "darboux"]
+          : ["bf16", "fp8", "pesq", "transmla", "transmla_swa", "transmla_swa_cla", "darboux"]);
+
+      const rawCkv = [
+        ckvMax,
+        Math.round((ckvMax * 0.75) / 64) * 64,
+        Math.round((ckvMax * 0.5) / 64) * 64,
+        Math.min(ckvMax, 256),
+        Math.min(ckvMax, 128)
+      ];
+      const ckvMin = Math.min(128, ckvMax);
+      const ckvGrid = [];
+      for (const v of rawCkv) {
+        const cl = Math.min(ckvMax, Math.max(ckvMin, v));
+        if (!ckvGrid.includes(cl)) ckvGrid.push(cl);
+      }
+
+      for (const mode of allowedKv) {
+        const spec = KV_MODE_SPECS[mode];
+        if (!spec.usesTransMLA) {
+          kvCandidates.push({ kvMode: mode, c_kv: ckvMax, offload: false });
+        } else {
+          for (const ck of ckvGrid) {
+            kvCandidates.push({ kvMode: mode, c_kv: ck, offload: false });
+          }
+          if ((prio === "context" && T_ctx >= 16384 && (mode === "transmla" || mode === "transmla_swa" || mode === "transmla_swa_cla")) ||
+              (prio === "balanced" && T_ctx >= 32768 && (mode === "transmla_swa" || mode === "transmla_swa_cla"))) {
+            kvCandidates.push({ kvMode: mode, c_kv: ckvGrid[ckvGrid.length - 1], offload: true });
+          }
+        }
+      }
+    }
+
+    let bestFeasible = null;
+    let bestFeasibleRegime = null;
+    let minVramCand = null;
+    let minVramRegime = null;
+    let evaluated = 0;
+
+    for (let wi = 0; wi < weightRegimes.length; wi++) {
+      const wr = weightRegimes[wi];
+      for (let ki = 0; ki < kvCandidates.length; ki++) {
+        const kc = kvCandidates[ki];
+        evaluated++;
+        const res = evaluateConfig(arch, {
+          _params: p,
+          b2: wr.b2, b3: wr.b3, b4: wr.b4,
+          svdRank: wr.svdRank,
+          sliceRatio: wr.sliceRatio,
+          c_kv: kc.c_kv,
+          kvMode: kc.kvMode,
+          offload: kc.offload,
+          T_ctx: T_ctx,
+          B: env.B,
+          TP: fixedTP,
+          soliton: env.soliton,
+          pesq: env.pesq,
+          engramOffload: env.engramOffload,
+          gdnFP32: env.gdnFP32,
+          budgetGB: B_gb
+        });
+
+        if (!minVramCand ||
+            res.M_total < minVramCand.M_total - 1e-9 ||
+            (Math.abs(res.M_total - minVramCand.M_total) <= 1e-9 && res.kl_total < minVramCand.kl_total)) {
+          minVramCand = res;
+          minVramRegime = wr;
+        }
+
+        if (res.M_total <= B_gb + 1e-9) {
+          if (!bestFeasible) {
+            bestFeasible = res;
+            bestFeasibleRegime = wr;
+          } else {
+            const dKl = res.kl_total - bestFeasible.kl_total;
+            if (dKl < -1e-9) {
+              bestFeasible = res;
+              bestFeasibleRegime = wr;
+            } else if (Math.abs(dKl) <= 1e-9) {
+              // Deterministic tie-break: avoid offload, then prefer smaller M_total
+              if ((res.offload ? 1 : 0) < (bestFeasible.offload ? 1 : 0) ||
+                  ((res.offload === bestFeasible.offload) && res.M_total < bestFeasible.M_total)) {
+                bestFeasible = res;
+                bestFeasibleRegime = wr;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const feasible = bestFeasible !== null;
+    const chosen = feasible ? bestFeasible : minVramCand;
+    const chosenRegime = feasible ? bestFeasibleRegime : minVramRegime;
+    const minFeasibleGB = minVramCand ? minVramCand.M_total : chosen.M_total;
+    const freeGB = feasible ? Math.max(0, B_gb - chosen.M_total) : 0;
+    const deficitGB = feasible ? 0 : Math.max(0, chosen.M_total - B_gb);
+
+    let status, statusLabel;
+    if (!feasible) {
+      status = "exceeds";
+      statusLabel = `✗ EXCEDE PRESUPUESTO (+${deficitGB.toFixed(2)} GB)`;
+    } else if (freeGB >= Math.max(0.8, B_gb * 0.08)) {
+      status = "margin";
+      statusLabel = `✓ CABE CON MARGEN (+${freeGB.toFixed(1)} GB)`;
+    } else {
+      status = "tight";
+      statusLabel = `⚠ AJUSTADO (+${freeGB.toFixed(2)} GB)`;
+    }
+
+    const recommendedTP = chosen.M_total > 180 ? 8 : (chosen.M_total > 46 ? 4 : (chosen.M_total > 23.2 ? 2 : 1));
+    const maxCtxAtBudget = computeMaxCtxForBudget(chosen, B_gb);
+    const kvCompSafe = Number.isFinite(chosen.kvCompressionRatio) ? chosen.kvCompressionRatio : 1.0;
+    const t1 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+
+    return {
+      feasible,
+      budgetGB: B_gb,
+      minFeasibleGB,
+      deficitGB,
+      freeGB,
+      status,
+      statusLabel,
+      priority: prio,
+      T_ctx,
+      regimeId: chosenRegime.id,
+      regimeLabel: chosenRegime.label,
+      schemeZ3: chosen.schemeZ3,
+      schemeZ2: chosenRegime.z2Label,
+      kvMode: chosen.kvMode,
+      kvLabel: KV_PILL_LABELS[chosen.kvMode] || chosen.kvSpec.shortName,
+      kvCompFactor: kvCompSafe,
+      c_kv: chosen.c_kv,
+      ckvMax: chosen.ckvMax,
+      svdRank: chosen.svdRank,
+      sliceRatio: chosen.sliceRatio,
+      offload: chosen.offload,
+      b2: chosen.b2,
+      b3: chosen.b3,
+      b4: chosen.b4,
+      M_total: chosen.M_total,
+      M_weights: chosen.M_weights,
+      M_Z1: chosen.M_Z1,
+      M_Z2: chosen.M_Z2,
+      M_Z3: chosen.M_Z3,
+      M_Z4: chosen.M_Z4,
+      M_engram_vram: chosen.M_engram_vram,
+      M_invariants: chosen.M_Z1 + chosen.M_Z4,
+      M_gdn: chosen.M_gdn,
+      M_kv: chosen.M_kv,
+      M_kv_gdn: chosen.M_kv + chosen.M_gdn,
+      M_overhead: chosen.M_overhead,
+      kl_total: chosen.kl_total,
+      qualPct: chosen.qualPct,
+      tokPerSec: estimateThroughputTokS(chosen, B_gb, chosen.offload),
+      diskGB: chosen.diskGB,
+      maxCtxAtBudget,
+      recommendedTP,
+      solveTimeMs: Math.max(0.01, t1 - t0),
+      candidatesEvaluated: evaluated,
+      evalRes: chosen
     };
   }
 
@@ -1740,10 +2506,11 @@
   // Export engine for Node.js CPU verification
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-      MODEL_CATALOG, EMPIRICAL_STARS, KV_MODE_SPECS,
+      MODEL_CATALOG, EMPIRICAL_STARS, KV_MODE_SPECS, SOLITON_WEIGHT_REGIMES, KV_PILL_LABELS,
       normalizeKvMode, computeKvMetrics, computeArchitectureParams,
       evaluateConfig, solveKKTForLambda, solveParetoKnee,
       solveKKTForTargetKL, solveKKTForTargetVRAM, buildParetoCurve,
+      solveOptimalForBudget, estimateThroughputTokS, formatWeightScheme, computeMaxCtxForBudget,
       recommendHardware, computeMarginalSensitivities,
       parseHFModelConfig, extractDirectRepoId, isBaseModelCandidate
     };
@@ -1768,19 +2535,35 @@
   }
 
   const state = {
+    uiMode: "base",
+    budgetGB: 24.0,
+    priority: "balanced",
     presetId: "qwen38_27b",
     arch: Object.assign({}, MODEL_CATALOG.find(m => m.id === "qwen38_27b")),
     hfSavedModels: loadSavedHfModels(),
     mode: "kkt",
     targetKL: 0.148,
     b2: 4.25, b3: 2.9, b4: 6.5, c_kv: 768,
+    svdRank: null, sliceRatio: 0,
     T_ctx: 32768, B: 1, kvMode: "fp8", TP: 1,
     soliton: true, pesq: true, offload: false, engramOffload: true, gdnFP32: true,
     yAxis: "kl", xZoom: "opt",
     catFam: "all", catSearch: "", catSort: "bf16GB", catAsc: true,
-    lastCurve: [], lastBaseCurve: [], lastKnee: null, lastRes: null,
+    lastCurve: [], lastBaseCurve: [], lastKnee: null, lastRes: null, lastOpt: null,
+    prevBlueprintSnapshot: null,
+    lastTransitionHtml: "⇄ Arrastra el deslizador de RAM/VRAM para observar en vivo cómo mutan pesos, SVD, TransMLA y modo KV.",
+    lastTransitionKind: "steady",
     hfSearchTimer: null
   };
+
+  // Expose solver globally for console & interactive inspection
+  if (root && typeof root === "object") {
+    root.solveOptimalForBudget = solveOptimalForBudget;
+    root.SOLITON_ENGINE = {
+      MODEL_CATALOG, KV_MODE_SPECS, SOLITON_WEIGHT_REGIMES,
+      evaluateConfig, solveOptimalForBudget, solveKKTForTargetVRAM, solveKKTForTargetKL
+    };
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -2069,11 +2852,18 @@
   function applyLoadedArch(archObj, presetId) {
     state.presetId = presetId;
     state.arch = Object.assign({}, archObj);
+    state.prevBlueprintSnapshot = null;
+    state.lastTransitionHtml = `⇄ Modelo cargado: <b>${archObj.name}</b> — mueve el deslizador de RAM/VRAM para explorar su frontera Solitónica.`;
+    state.lastTransitionKind = "steady";
     $("presetSelect").value = presetId;
     document.querySelectorAll(".quick-bar .chip").forEach(el => {
       el.classList.toggle("active", el.dataset.preset === presetId);
     });
     syncArchInputs();
+    if (state.uiMode === "base") {
+      renderAll();
+      return;
+    }
     const knee = solveParetoKnee(state.arch, getEnvCfg());
     if (knee.M_total > 180) state.TP = 8;
     else if (knee.M_total > 46) state.TP = 4;
@@ -2082,6 +2872,7 @@
     $("selTP").value = String(state.TP);
     state.targetKL = knee.kl_total;
     state.b2 = knee.b2; state.b3 = knee.b3; state.b4 = knee.b4; state.c_kv = knee.c_kv;
+    state.svdRank = null; state.sliceRatio = 0;
     renderAll();
   }
 
@@ -2095,30 +2886,311 @@
     return {
       T_ctx: state.T_ctx, B: state.B, kvMode: state.kvMode, TP: state.TP,
       soliton: state.soliton, pesq: state.pesq, offload: state.offload,
-      engramOffload: state.engramOffload, gdnFP32: state.gdnFP32
+      engramOffload: state.engramOffload, gdnFP32: state.gdnFP32,
+      svdRank: state.svdRank, sliceRatio: state.sliceRatio,
+      budgetGB: state.budgetGB
     };
   }
 
-  function renderAll() {
-    const env = getEnvCfg();
-    const knee = solveParetoKnee(state.arch, env);
-    state.lastKnee = knee;
+  function updateBudgetSliderVisuals() {
+    const b = Math.min(512, Math.max(4, state.budgetGB));
+    const pct = ((b - 4) / (512 - 4)) * 100;
+    const sld = $("sldBaseBudget");
+    if (sld) {
+      sld.value = String(b);
+      sld.style.background = `linear-gradient(90deg, var(--teal) 0%, var(--cyan) ${pct.toFixed(2)}%, #1e2a40 ${pct.toFixed(2)}%, #1e2a40 100%)`;
+    }
+    const advSld = $("sldAdvBudget");
+    if (advSld) advSld.value = String(b);
+    const fmtB = b % 1 === 0 ? b.toFixed(1) : b.toFixed(1);
+    if ($("baseBudgetReadout")) $("baseBudgetReadout").textContent = fmtB;
+    if ($("advBudgetVal")) $("advBudgetVal").textContent = `${fmtB} GB`;
+    if ($("btnApplyAutoBudget")) $("btnApplyAutoBudget").textContent = `⚡ Aplicar Auto-Óptimo para ${fmtB} GB`;
+
+    document.querySelectorAll("#hwPresetChips .hw-chip").forEach(btn => {
+      const target = parseFloat(btn.dataset.budget);
+      btn.classList.toggle("active", Math.abs(target - b) < 0.01);
+    });
+    document.querySelectorAll("#baseCtxPills .pill-btn").forEach(btn => {
+      const target = parseInt(btn.dataset.ctx, 10);
+      btn.classList.toggle("active", Math.abs(target - state.T_ctx) <= Math.max(256, target * 0.08));
+    });
+    if ($("baseCtxReadout")) $("baseCtxReadout").textContent = `${fmtCtx(state.T_ctx)} tok`;
+    document.querySelectorAll("#basePriorityPills .pill-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.priority === state.priority);
+    });
+    const prioMap = {
+      balanced: "Mínimo KL Pareto (7 modos KV)",
+      quality: "Zero-shot sin poda ni evicción",
+      context: "Máx. compresión KV + contexto"
+    };
+    if ($("basePriorityDesc")) $("basePriorityDesc").textContent = prioMap[state.priority] || prioMap.balanced;
+  }
+
+  function pulseBlueprintPill(paramKey) {
+    const el = document.querySelector(`#bpParamsStrip .bp-pill[data-param="${paramKey}"]`);
+    if (!el) return;
+    el.classList.remove("changed");
+    void el.offsetWidth;
+    el.classList.add("changed");
+  }
+
+  function renderLiveBlueprint(res, opt, opts) {
+    const isBase = state.uiMode === "base";
+    const budgetGB = state.budgetGB;
+    const usedGB = res.M_total;
+    const feasible = usedGB <= budgetGB + 1e-6;
+    const freeGB = feasible ? Math.max(0, budgetGB - usedGB) : 0;
+    const deficitGB = feasible ? 0 : Math.max(0, usedGB - budgetGB);
+
+    let statusCls, statusText;
+    if (!feasible) {
+      statusCls = "exceeds";
+      statusText = `✗ EXCEDE PRESUPUESTO (+${deficitGB.toFixed(2)} GB)`;
+    } else if (freeGB >= Math.max(0.8, budgetGB * 0.08)) {
+      statusCls = "margin";
+      statusText = `✓ CABE CON MARGEN (+${freeGB.toFixed(1)} GB)`;
+    } else {
+      statusCls = "tight";
+      statusText = `⚠ AJUSTADO (+${freeGB.toFixed(2)} GB)`;
+    }
+
+    const bpBadge = $("bpStatusBadge");
+    if (bpBadge) { bpBadge.className = `status-badge ${statusCls}`; bpBadge.textContent = statusText; }
+    const deckBadge = $("baseDeckStatus");
+    if (deckBadge) { deckBadge.className = `status-badge ${statusCls}`; deckBadge.textContent = statusText; }
+
+    if ($("bpModelBadge")) {
+      $("bpModelBadge").textContent = `${state.arch.name} · ${fmtParams(res.params.totalParams)}${res.params.isMoE ? "/" + fmtParams(res.params.activeParams) + " act" : ""}`;
+    }
+    if ($("bpRegimeBadge")) {
+      const regTxt = (isBase && opt) ? `${opt.regimeLabel} · ${opt.kvLabel}` : `${res.schemeZ3} · ${KV_PILL_LABELS[res.kvMode] || res.kvMode}`;
+      $("bpRegimeBadge").textContent = regTxt;
+    }
+    if ($("bpSourceTag")) {
+      $("bpSourceTag").textContent = isBase
+        ? `Soliton Auto-Solver (${state.priority === "quality" ? "Máx. Calidad" : (state.priority === "context" ? "Máx. Contexto" : "Equilibrado")})`
+        : (state.mode === "kkt" ? "Modo Avanzado · KKT" : "Modo Avanzado · Manual");
+    }
+
+    if (opt && $("solverMetaTime")) {
+      $("solverMetaTime").textContent = `⚡ Auto-Solver: ${opt.solveTimeMs.toFixed(2)} ms (${opt.candidatesEvaluated} configs)`;
+    }
+    if (opt && $("solverMetaMin")) {
+      $("solverMetaMin").textContent = `Mín. físico: ${opt.minFeasibleGB.toFixed(2)} GB`;
+    }
+
+    // 5-Section real-time breakdown matching blueprint specification
+    const invGB = res.M_Z1 + res.M_Z4;
+    const z2GB = res.M_Z2;
+    const z3GB = res.M_Z3 + res.M_engram_vram;
+    const kvGdnGB = res.M_kv + res.M_gdn;
+    const ovGB = res.M_overhead;
+    const scaleMax = Math.max(budgetGB, usedGB, 0.1);
+
+    if ($("bpBarUsedTxt")) {
+      $("bpBarUsedTxt").textContent = `Usado: ${usedGB.toFixed(2)} GB / Presupuesto: ${budgetGB.toFixed(1)} GB (${((usedGB / Math.max(0.1, budgetGB)) * 100).toFixed(1)}%)`;
+    }
+    if ($("bpBarHeadroomTxt")) {
+      $("bpBarHeadroomTxt").textContent = feasible
+        ? `Margen libre: +${freeGB.toFixed(2)} GB`
+        : `Déficit: -${deficitGB.toFixed(2)} GB${opt ? ` · Mín. físico: ${opt.minFeasibleGB.toFixed(2)} GB` : ""}`;
+      $("bpBarHeadroomTxt").style.color = feasible ? "#6ee7b7" : "#fca5a5";
+    }
+
+    const barSegs = [
+      { key: "Z1+Inv", gb: invGB, color: "var(--amber)", title: `Zona 1 · Invariantes (Embed/lm_head/k_norm/K_rope): ${invGB.toFixed(2)} GB` },
+      { key: "Z2·Attn", gb: z2GB, color: "var(--cyan)", title: `Zona 2 · Atención / GDN / TransMLA: ${z2GB.toFixed(2)} GB` },
+      { key: "Z3·MLP", gb: z3GB, color: "var(--violet)", title: `Zona 3 · MLP / MoE + SVD: ${z3GB.toFixed(2)} GB` },
+      { key: "KV+GDN", gb: kvGdnGB, color: "var(--sky)", title: `KV Solitónica + Estado GDN FP32: ${kvGdnGB.toFixed(2)} GB` },
+      { key: "Act+OV", gb: ovGB, color: "#64748b", title: `Activaciones + Overhead: ${ovGB.toFixed(2)} GB` }
+    ];
+    let barHtml = barSegs.map(s => {
+      const wPct = (s.gb / scaleMax) * 100;
+      return `<div class="bp-seg" style="width:${wPct.toFixed(2)}%;background:${s.color};" title="${s.title}">${wPct >= 7.5 ? s.key : ""}</div>`;
+    }).join("");
+    if (feasible && freeGB > 0.01) {
+      const freePct = (freeGB / scaleMax) * 100;
+      barHtml += `<div class="bp-seg free" style="width:${freePct.toFixed(2)}%;" title="Margen Libre: ${freeGB.toFixed(2)} GB">${freePct >= 9 ? `+${freeGB.toFixed(1)} GB` : ""}</div>`;
+    }
+    if (!feasible) {
+      const tickPct = Math.min(99.5, (budgetGB / scaleMax) * 100);
+      barHtml += `<div class="bp-budget-line" style="display:block;left:${tickPct.toFixed(2)}%;" title="Límite Presupuesto: ${budgetGB.toFixed(1)} GB"></div>`;
+    }
+    if ($("bpBudgetBar")) $("bpBudgetBar").innerHTML = barHtml;
+
+    const pctOfBudget = (gb) => `${((gb / Math.max(0.1, budgetGB)) * 100).toFixed(1)}%`;
+    const kvShort = KV_PILL_LABELS[res.kvMode] || res.kvSpec.shortName;
+    const z2Precision = `${res.schemeZ2} (${res.b2.toFixed(2)}b)${res.params.L_fa > 0 ? (res.kvSpec.usesTransMLA ? ` · c_kv=${res.c_kv}` : ` · nativo ${res.ckvMax}`) : ""}`;
+    const z3Precision = `${res.schemeZ3} (${res.b3.toFixed(2)}b)${res.svdRank > 0 ? ` · SVD r=${res.svdRank}` : " · SVD off"}${res.sliceRatio > 0 ? ` · SliceGPT -${Math.round(res.sliceRatio * 100)}%` : ""}${res.params.isMoE ? ` · MoE ${res.params.E}e` : ""}`;
+    const kvGdnDesc = `${kvShort} @ ${fmtCtx(state.T_ctx)}${res.offload ? " + L2 Offload" : ""}${res.params.L_gdn > 0 ? ` · GDN ${state.gdnFP32 ? "FP32" : "⚠️ FP16"} (${res.M_gdn.toFixed(2)} GB)` : ""}`;
+    const ovDesc = feasible
+      ? `Overhead ${ovGB.toFixed(2)} GB · Margen libre <b style="color:#6ee7b7">+${freeGB.toFixed(2)} GB</b>`
+      : `Overhead ${ovGB.toFixed(2)} GB · <b style="color:#fca5a5">Faltan ${deficitGB.toFixed(2)} GB</b>`;
+
+    const sectionRows = [
+      { color: "var(--amber)", name: "Zona 1 · Invariantes", sub: "Embed / lm_head / k_norm / MRoPE K_rope", desc: `FP32 + PESQ W8 · Vocab W${res.b4.toFixed(1)}`, gb: invGB },
+      { color: "var(--cyan)", name: "Zona 2 · Atención / GDN / TransMLA", sub: `${res.params.L_gdn} GDN + ${res.params.L_fa} FA/MLA`, desc: z2Precision, gb: z2GB },
+      { color: "var(--violet)", name: "Zona 3 · MLP / Expertos MoE + SVD", sub: `${(100 * res.params.N3 / Math.max(1, res.params.totalParams)).toFixed(1)}% params`, desc: z3Precision, gb: z3GB },
+      { color: "var(--sky)", name: "KV Cache Solitónica + Estado GDN FP32", sub: isFinite(res.kvCompressionRatio) ? `${res.kvCompressionRatio.toFixed(2)}× vs BF16` : "Sin KV FA", desc: kvGdnDesc, gb: kvGdnGB },
+      { color: "#64748b", name: "Activaciones + Overhead + Margen Libre", sub: `TP=${state.TP} · B=${state.B}`, desc: ovDesc, gb: ovGB, extraBadge: `<span class="status-badge ${statusCls}" style="padding:2px 7px;font-size:10px;margin-left:6px;">${statusCls === "margin" ? "✓ MARGEN" : (statusCls === "tight" ? "⚠ AJUSTADO" : "✗ EXCEDE")}</span>` }
+    ];
+    if ($("bpSectionBody")) {
+      $("bpSectionBody").innerHTML = sectionRows.map(r => `<tr>
+        <td><span class="bp-dot" style="background:${r.color}"></span><b>${r.name}</b> <span class="muted" style="font-size:10.8px;">(${r.sub})</span></td>
+        <td class="mono" style="font-size:11.6px;">${r.desc}${r.extraBadge || ""}</td>
+        <td class="mono" style="font-weight:700;">${r.gb >= 100 ? r.gb.toFixed(1) : r.gb.toFixed(2)} GB</td>
+        <td class="mono muted">${pctOfBudget(r.gb)}</td>
+      </tr>`).join("");
+    }
+
+    // 10 Live Parameter Pills
+    const toksVal = (isBase && opt) ? opt.tokPerSec : estimateThroughputTokS(res, budgetGB, res.offload);
+    const diskVal = res.diskGB || (res.M_weights * 1.02);
+    const currSnap = {
+      budgetGB,
+      schemeZ3: res.schemeZ3,
+      schemeZ2: res.schemeZ2,
+      kvMode: res.kvMode,
+      kvLabel: kvShort,
+      c_kv: res.params.L_fa > 0 ? (res.kvSpec.usesTransMLA ? String(res.c_kv) : `Nativo ${res.ckvMax}`) : "N/A",
+      svdRank: res.svdRank > 0 ? `r = ${res.svdRank}` : "Off (0)",
+      ctx: fmtCtx(state.T_ctx),
+      kl: `${res.kl_total.toFixed(3)} nats`,
+      qual: `${res.qualPct.toFixed(1)}%`,
+      toks: `${toksVal.toFixed(1)} tok/s`,
+      disk: `${diskVal >= 100 ? diskVal.toFixed(1) : diskVal.toFixed(2)} GB`,
+      sliceRatio: res.sliceRatio
+    };
+
+    if ($("bpValZ3")) $("bpValZ3").textContent = `${currSnap.schemeZ3} (${res.b3.toFixed(2)}b)`;
+    if ($("bpValZ2")) $("bpValZ2").textContent = `${currSnap.schemeZ2} (${res.b2.toFixed(2)}b)`;
+    if ($("bpValKv")) $("bpValKv").textContent = currSnap.kvLabel;
+    if ($("bpValCkv")) $("bpValCkv").textContent = currSnap.c_kv;
+    if ($("bpValSvd")) $("bpValSvd").textContent = currSnap.svdRank;
+    if ($("bpValCtx")) $("bpValCtx").textContent = currSnap.ctx;
+    if ($("bpValKl")) {
+      $("bpValKl").textContent = currSnap.kl;
+      $("bpValKl").style.color = res.kl_total <= 0.18 ? "#6ee7b7" : (res.kl_total <= 0.35 ? "#fde047" : "#fca5a5");
+    }
+    if ($("bpValQual")) $("bpValQual").textContent = currSnap.qual;
+    if ($("bpValToks")) $("bpValToks").textContent = currSnap.toks;
+    if ($("bpValDisk")) $("bpValDisk").textContent = currSnap.disk;
+
+    // Detect regime transitions & trigger pulse animation
+    const prev = state.prevBlueprintSnapshot;
+    const changedDiffs = [];
+    if (prev) {
+      if (prev.schemeZ3 !== currSnap.schemeZ3) {
+        pulseBlueprintPill("schemeZ3");
+        changedDiffs.push(`Pesos Zona 3 <b>${prev.schemeZ3} → ${currSnap.schemeZ3}</b>`);
+      }
+      if (prev.schemeZ2 !== currSnap.schemeZ2) {
+        pulseBlueprintPill("schemeZ2");
+        changedDiffs.push(`Pesos Zona 2 <b>${prev.schemeZ2} → ${currSnap.schemeZ2}</b>`);
+      }
+      if (prev.kvMode !== currSnap.kvMode) {
+        pulseBlueprintPill("kvMode");
+        changedDiffs.push(`Modo KV <b>${prev.kvLabel} → ${currSnap.kvLabel}</b>`);
+      }
+      if (prev.c_kv !== currSnap.c_kv) {
+        pulseBlueprintPill("c_kv");
+        changedDiffs.push(`c_kv <b>${prev.c_kv} → ${currSnap.c_kv}</b>`);
+      }
+      if (prev.svdRank !== currSnap.svdRank) {
+        pulseBlueprintPill("svdRank");
+        changedDiffs.push(`SVD <b>${prev.svdRank} → ${currSnap.svdRank}</b>`);
+      }
+      if (prev.ctx !== currSnap.ctx) {
+        pulseBlueprintPill("ctx");
+        changedDiffs.push(`Contexto <b>${prev.ctx} → ${currSnap.ctx}</b>`);
+      }
+      if (changedDiffs.length > 0) {
+        pulseBlueprintPill("kl");
+        pulseBlueprintPill("qual");
+        pulseBlueprintPill("toks");
+        pulseBlueprintPill("disk");
+        const ramDelta = Math.abs(prev.budgetGB - budgetGB) > 0.01
+          ? ` (${prev.budgetGB.toFixed(1)} → ${budgetGB.toFixed(1)} GB)`
+          : "";
+        state.lastTransitionHtml = `⇄ <b>Qué cambió al mover la RAM${ramDelta}:</b> ${changedDiffs.join(" · ")}`;
+        state.lastTransitionKind = "change";
+      } else if (!feasible) {
+        state.lastTransitionHtml = `⚠️ <b>Presupuesto por debajo del mínimo físico (${opt ? opt.minFeasibleGB.toFixed(2) : usedGB.toFixed(2)} GB):</b> faltan <b>${deficitGB.toFixed(2)} GB</b> incluso en el régimen Soliton más compacto (${currSnap.schemeZ3} + ${currSnap.kvLabel}).`;
+        state.lastTransitionKind = "warn";
+      } else if (opts && opts.fromBudgetDrag) {
+        state.lastTransitionHtml = `✓ Régimen óptimo estable en <b>${currSnap.schemeZ3} + ${currSnap.kvLabel}</b> — margen libre: <b>+${freeGB.toFixed(2)} GB</b> (sigue deslizando para cruzar la siguiente transición Pareto).`;
+        state.lastTransitionKind = "steady";
+      }
+    } else if (!feasible) {
+      state.lastTransitionHtml = `⚠️ <b>Presupuesto (${budgetGB.toFixed(1)} GB) insuficiente:</b> el mínimo físico Soliton para este modelo es <b>${opt ? opt.minFeasibleGB.toFixed(2) : usedGB.toFixed(2)} GB</b> (faltan <b>${deficitGB.toFixed(2)} GB</b>).`;
+      state.lastTransitionKind = "warn";
+    }
+
+    const transEl = $("bpTransitionLine");
+    if (transEl) {
+      transEl.className = `bp-transition-line${state.lastTransitionKind === "change" ? "" : (" " + state.lastTransitionKind)}`;
+      transEl.innerHTML = state.lastTransitionHtml;
+    }
+    state.prevBlueprintSnapshot = currSnap;
+  }
+
+  function renderAll(opts) {
+    const options = opts || {};
+    updateBudgetSliderVisuals();
 
     let res;
-    if (state.mode === "kkt") {
-      res = solveKKTForTargetKL(state.arch, env, state.targetKL);
-      state.b2 = res.b2; state.b3 = res.b3; state.b4 = res.b4; state.c_kv = res.c_kv;
+    let opt = null;
+    if (state.uiMode === "base") {
+      opt = solveOptimalForBudget(state.budgetGB, state.T_ctx, state.priority, state.arch, {
+        B: state.B, TP: 1, soliton: true, pesq: true, engramOffload: state.engramOffload, gdnFP32: state.gdnFP32
+      });
+      state.lastOpt = opt;
+      state.b2 = opt.b2;
+      state.b3 = opt.b3;
+      state.b4 = opt.b4;
+      state.c_kv = opt.c_kv;
+      state.kvMode = opt.kvMode;
+      state.svdRank = opt.svdRank;
+      state.sliceRatio = opt.sliceRatio;
+      state.offload = opt.offload;
+      state.TP = opt.recommendedTP;
+      state.targetKL = opt.kl_total;
+      if ($("selKvDtype")) $("selKvDtype").value = state.kvMode;
+      if ($("chkOffload")) $("chkOffload").checked = state.offload;
+      if ($("selTP")) $("selTP").value = String(state.TP);
+      res = opt.evalRes;
     } else {
-      res = evaluateConfig(state.arch, Object.assign({}, env, {
-        b2: state.b2, b3: state.b3, b4: state.b4, c_kv: state.c_kv
-      }));
+      const env = getEnvCfg();
+      opt = solveOptimalForBudget(state.budgetGB, state.T_ctx, state.priority, state.arch, {
+        B: state.B, TP: 1, soliton: state.soliton, pesq: state.pesq, engramOffload: state.engramOffload, gdnFP32: state.gdnFP32
+      });
+      state.lastOpt = opt;
+      if (state.mode === "kkt") {
+        res = solveKKTForTargetKL(state.arch, env, state.targetKL);
+        state.b2 = res.b2; state.b3 = res.b3; state.b4 = res.b4; state.c_kv = res.c_kv;
+      } else {
+        res = evaluateConfig(state.arch, Object.assign({}, env, {
+          b2: state.b2, b3: state.b3, b4: state.b4, c_kv: state.c_kv
+        }));
+      }
     }
+
+    const envForCurve = Object.assign({}, getEnvCfg(), { TP: state.uiMode === "base" ? 1 : state.TP });
+    const knee = solveParetoKnee(state.arch, envForCurve);
+    state.lastKnee = knee;
     state.lastRes = res;
 
-    const curveSol = buildParetoCurve(state.arch, Object.assign({}, env, { soliton: true }), 68);
-    const curveBase = buildParetoCurve(state.arch, Object.assign({}, env, { soliton: false }), 56);
-    state.lastCurve = curveSol;
-    state.lastBaseCurve = curveBase;
+    const needCurveRebuild = !options.fromBudgetDrag || !state.lastCurve.length || state.lastCurveKvMode !== state.kvMode || state.lastCurveCtx !== state.T_ctx || state.lastCurvePreset !== state.presetId;
+    if (needCurveRebuild) {
+      state.lastCurve = buildParetoCurve(state.arch, Object.assign({}, envForCurve, { soliton: true, svdRank: null, sliceRatio: 0 }), 64);
+      state.lastBaseCurve = buildParetoCurve(state.arch, Object.assign({}, envForCurve, { soliton: false, svdRank: null, sliceRatio: 0 }), 50);
+      state.lastCurveKvMode = state.kvMode;
+      state.lastCurveCtx = state.T_ctx;
+      state.lastCurvePreset = state.presetId;
+    }
+    const curveSol = state.lastCurve;
+    const curveBase = state.lastBaseCurve;
 
     const dtypeSuffix = state.arch.native_dtype ? ` · ${state.arch.native_dtype}` : "";
     $("paramCountTag").textContent = fmtParams(res.params.totalParams) + (res.params.isMoE ? ` / ${fmtParams(res.params.activeParams)} act` : "");
@@ -2140,7 +3212,7 @@
     $("sldTargetVRAM").step = Math.max(0.02, (maxV - minV) / 200).toFixed(3);
     $("sldTargetVRAM").value = res.M_total.toFixed(2);
     $("valTargetVRAM").textContent = `${res.M_total.toFixed(2)} GB`;
-    $("kktLambdaTag").textContent = res.lambda ? `λ* = ${res.lambda.toFixed(4)} nats/GB` : "Manual";
+    $("kktLambdaTag").textContent = res.lambda ? `λ* = ${res.lambda.toFixed(4)} nats/GB` : (state.uiMode === "base" ? "Auto-Solver" : "Manual");
 
     $("pillB2").textContent = `${res.b2.toFixed(2)} b (${res.b2_eff.toFixed(2)} eff)`;
     $("pillB3").textContent = `${res.b3.toFixed(2)} b (${res.b3_eff.toFixed(2)} eff)`;
@@ -2159,8 +3231,18 @@
     $("valCkv").textContent = res.params.L_fa > 0
       ? (res.kvSpec.usesTransMLA ? `${res.c_kv} (máx ${res.ckvMax})` : `Inactivo en ${res.kvSpec.id.toUpperCase()}`)
       : "Sin FA";
+    if ($("sldSvdRank")) {
+      $("sldSvdRank").value = String(res.svdRank || 0);
+      $("valSvdRank").textContent = res.svdRank > 0 ? `r = ${res.svdRank}` : "Off (0)";
+    }
+    if ($("sldSliceRatio")) {
+      const slPct = Math.round((res.sliceRatio || 0) * 100);
+      $("sldSliceRatio").value = String(slPct);
+      $("valSliceRatio").textContent = `${slPct}%`;
+    }
 
     $("valCtx").textContent = `${state.T_ctx.toLocaleString("es-ES")} tokens (${fmtCtx(state.T_ctx)})`;
+    $("sldCtx").value = String(Math.min(20, Math.max(12, Math.log2(Math.max(4096, state.T_ctx)))));
     $("valBatch").textContent = `${state.B} seq${state.B > 1 ? "s" : ""}`;
 
     const showCliff = !state.gdnFP32 && res.params.L_gdn > 0;
@@ -2168,29 +3250,21 @@
     if (showCliff) $("gdnSaveTxt").textContent = `${res.M_gdn.toFixed(3)} GB`;
 
     $("kpiTotal").textContent = `${res.M_total >= 100 ? res.M_total.toFixed(1) : res.M_total.toFixed(2)} GB`;
-    $("kpiPerGpu").textContent = `${res.M_per_gpu.toFixed(2)} GB/GPU (TP=${state.TP})`;
+    $("kpiPerGpu").textContent = `${(res.M_total / Math.max(1, state.TP)).toFixed(2)} GB/GPU (TP=${state.TP})`;
     $("kpiKL").textContent = `${res.kl_total.toFixed(3)} nats`;
     $("kpiKL").style.color = res.kl_total <= 0.18 ? "var(--emerald)" : (res.kl_total <= 0.35 ? "var(--yellow)" : "var(--red)");
     $("kpiQual").textContent = `Q_ret = ${res.qualPct.toFixed(1)}% (PPL×${Math.exp(res.kl_total).toFixed(2)})`;
 
     const hw = recommendHardware(res.M_total);
     $("kpiHw").innerHTML = `<span class="hw-badge ${hw.cls}">${hw.label}</span>`;
-    const headroom = hw.cap - res.M_total;
-    $("kpiHeadroom").textContent = headroom >= 0 ? `+${headroom.toFixed(1)} GB libres (${hw.cap} GB)` : `Excede por ${Math.abs(headroom).toFixed(1)} GB`;
+    const capRef = state.uiMode === "base" ? state.budgetGB : hw.cap;
+    const headroom = capRef - res.M_total;
+    $("kpiHeadroom").textContent = headroom >= 0 ? `+${headroom.toFixed(1)} GB libres (${capRef.toFixed(0)} GB)` : `Excede por ${Math.abs(headroom).toFixed(1)} GB`;
 
     let maxCtxStr = "∞ (O(1))";
     if (res.params.L_fa > 0 && !res.kvSpec.isO1) {
-      const fixedGB = res.M_weights + res.M_gdn + res.M_overhead + (res.kvFixedBytes || 0) / 1e9;
-      const availKvGB = Math.max(0, hw.cap - 0.5 - fixedGB);
-      const bytesPerTok = state.B * res.params.L_kv_fa * Math.max(1, res.kvBytesPerTokLayerEff);
-      const effTokCap = bytesPerTok > 0 ? (availKvGB * 1e9 / bytesPerTok) : 0;
-      let rawTokCap = effTokCap;
-      if (state.offload && effTokCap > 4096) rawTokCap = 4096 + (effTokCap - 4096) * 3.88;
-      if (res.params.swa_ratio > 0 && res.params.swa_ratio < 1) {
-        const swaCost = res.params.swa_ratio * res.params.swa_window;
-        rawTokCap = Math.max(res.params.swa_window, (rawTokCap - swaCost) / (1.0 - res.params.swa_ratio));
-      }
-      maxCtxStr = rawTokCap > 2e6 ? ">2M tok" : `${fmtCtx(rawTokCap)} tok`;
+      const tokCap = computeMaxCtxForBudget(res, Math.max(0, capRef - 0.25));
+      maxCtxStr = tokCap > 2e6 ? ">2M tok" : `${fmtCtx(tokCap)} tok`;
     }
     $("kpiMaxCtx").textContent = maxCtxStr;
     $("kpiKvComp").textContent = isFinite(res.kvCompressionRatio) ? `KV comp: ${res.kvCompressionRatio.toFixed(2)}× vs BF16` : "Sin KV cache";
@@ -2198,22 +3272,29 @@
     $("kpiBpw").textContent = `${res.effBpwTotal.toFixed(2)} bpw`;
     $("kpiComp").textContent = `${(res.bf16WeightsGB / Math.max(0.01, res.M_weights - res.M_engram_vram)).toFixed(2)}× menor que BF16 (${res.bf16WeightsGB.toFixed(0)} GB)`;
 
-    renderChart(curveSol, curveBase, knee, res);
-    renderBreakdown(res);
-    renderSensitivities(res);
-    renderCatalogTable();
+    renderLiveBlueprint(res, opt, options);
+    renderChart(curveSol, curveBase, knee, res, opt);
+    if (state.uiMode !== "base") {
+      renderBreakdown(res);
+      renderSensitivities(res);
+    }
+    if (!options.fromBudgetDrag) {
+      renderCatalogTable();
+    }
   }
 
-  function renderChart(curveSol, curveBase, knee, active) {
+  function renderChart(curveSol, curveBase, knee, active, opt) {
     const svg = $("paretoSvg");
     const W = 920, H = 375;
     const pad = { l: 64, r: 26, t: 24, b: 44 };
     const pw = W - pad.l - pad.r;
     const ph = H - pad.t - pad.b;
 
-    const minX = Math.max(0, Math.min(curveSol[0].M_total, active.M_total) * 0.86);
-    const maxXFull = Math.max(active.bf16WeightsGB + active.M_kv + active.M_gdn + active.M_overhead, active.M_total * 1.15);
-    const maxXOpt = Math.max(knee.M_total * 2.15, active.M_total * 1.25, curveSol[Math.min(curveSol.length-1, Math.floor(curveSol.length*0.72))].M_total);
+    const budgetX = state.budgetGB;
+    const minX = Math.max(0, Math.min(curveSol[0].M_total, active.M_total, budgetX) * 0.85);
+    const maxXFull = Math.max(active.bf16WeightsGB + active.M_kv + active.M_gdn + active.M_overhead, active.M_total * 1.15, budgetX * 1.08);
+    const budgetInclude = budgetX <= maxXFull * 1.1 ? budgetX * 1.14 : 0;
+    const maxXOpt = Math.max(knee.M_total * 2.15, active.M_total * 1.25, budgetInclude, curveSol[Math.min(curveSol.length-1, Math.floor(curveSol.length*0.72))].M_total);
     const maxX = state.xZoom === "full" ? maxXFull : Math.min(maxXFull, maxXOpt);
 
     const isQual = state.yAxis === "qual";
@@ -2247,9 +3328,9 @@
     for (const hl of hwLines) {
       if (hl.gb > minX && hl.gb < maxX) {
         const xx = sx(hl.gb);
-        out += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="${hl.color}" stroke-width="1.3" stroke-dasharray="5,4" opacity="0.75"/>`;
-        out += `<rect x="${xx + 4}" y="${pad.t + 4}" width="${hl.label.length * 6.5 + 8}" height="17" rx="4" fill="#0b1120" opacity="0.88"/>`;
-        out += `<text x="${xx + 8}" y="${pad.t + 16}" fill="${hl.color}" font-size="10.5" font-family="monospace" font-weight="700">${hl.label}</text>`;
+        out += `<line x1="${xx}" y1="${pad.t}" x2="${xx}" y2="${H - pad.b}" stroke="${hl.color}" stroke-width="1.2" stroke-dasharray="5,4" opacity="0.55"/>`;
+        out += `<rect x="${xx + 4}" y="${pad.t + 26}" width="${hl.label.length * 6.3 + 8}" height="16" rx="4" fill="#0b1120" opacity="0.82"/>`;
+        out += `<text x="${xx + 8}" y="${pad.t + 37}" fill="${hl.color}" font-size="10" font-family="monospace" font-weight="600" opacity="0.9">${hl.label}</text>`;
       }
     }
 
@@ -2269,6 +3350,20 @@
       out += `<defs><linearGradient id="solGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.24"/><stop offset="100%" stop-color="#2dd4bf" stop-opacity="0.01"/></linearGradient></defs>`;
       out += `<path d="${areaD}" fill="url(#solGrad)"/>`;
       out += `<path d="${solPath}" fill="none" stroke="#2dd4bf" stroke-width="2.8"/>`;
+    }
+
+    // LIVE VERTICAL BUDGET MARKER (Presupuesto: X GB)
+    if (Number.isFinite(budgetX)) {
+      const bxClamped = Math.min(maxX, Math.max(minX, budgetX));
+      const bx = sx(bxClamped);
+      const fitsBudget = active.M_total <= budgetX + 1e-6;
+      const bColor = fitsBudget ? "#10b981" : "#ef4444";
+      const bLabel = `Presupuesto: ${budgetX.toFixed(1)} GB`;
+      const bw = bLabel.length * 6.8 + 14;
+      const pillX = Math.min(W - pad.r - bw - 4, Math.max(pad.l + 4, bx - bw / 2));
+      out += `<line x1="${bx}" y1="${pad.t}" x2="${bx}" y2="${H - pad.b}" stroke="${bColor}" stroke-width="2.2" stroke-dasharray="7,4"/>`;
+      out += `<rect x="${pillX}" y="${pad.t + 2}" width="${bw}" height="20" rx="6" fill="#07111e" stroke="${bColor}" stroke-width="1.3"/>`;
+      out += `<text x="${pillX + bw / 2}" y="${pad.t + 15.5}" fill="${bColor}" font-size="10.8" font-family="monospace" font-weight="800" text-anchor="middle">${bLabel}</text>`;
     }
 
     if (knee.M_total >= minX && knee.M_total <= maxX) {
@@ -2292,12 +3387,19 @@
       }
     }
 
+    // Highlighted ★ Auto-Optimal Soliton Point + active crosshair
     const ax = sx(Math.min(maxX, Math.max(minX, active.M_total)));
     const ay = sy(yVal(active));
-    out += `<line x1="${ax}" y1="${pad.t}" x2="${ax}" y2="${H - pad.b}" stroke="#facc15" stroke-width="1" stroke-dasharray="3,3" opacity="0.7"/>`;
-    out += `<line x1="${pad.l}" y1="${ay}" x2="${W - pad.r}" y2="${ay}" stroke="#facc15" stroke-width="1" stroke-dasharray="3,3" opacity="0.7"/>`;
-    out += `<circle cx="${ax}" cy="${ay}" r="11" fill="rgba(250,204,21,0.22)"/>`;
-    out += `<circle cx="${ax}" cy="${ay}" r="5.5" fill="#facc15" stroke="#080c14" stroke-width="2"/>`;
+    out += `<line x1="${ax}" y1="${pad.t}" x2="${ax}" y2="${H - pad.b}" stroke="#facc15" stroke-width="1" stroke-dasharray="3,3" opacity="0.72"/>`;
+    out += `<line x1="${pad.l}" y1="${ay}" x2="${W - pad.r}" y2="${ay}" stroke="#facc15" stroke-width="1" stroke-dasharray="3,3" opacity="0.72"/>`;
+    out += `<circle cx="${ax}" cy="${ay}" r="14" fill="rgba(250,204,21,0.20)" stroke="#facc15" stroke-width="1.2" stroke-opacity="0.6"/>`;
+    out += `<text x="${ax}" y="${ay + 6}" fill="#facc15" font-size="18" text-anchor="middle" font-weight="800">★</text>`;
+    const optTag = (state.uiMode === "base" && opt)
+      ? `★ ${opt.schemeZ3} (${active.M_total.toFixed(1)} GB)`
+      : `★ Activo (${active.M_total.toFixed(1)} GB)`;
+    const lblX = ax + 14 + optTag.length * 6.3 > W - pad.r ? ax - 14 : ax + 14;
+    const lblAnchor = lblX < ax ? "end" : "start";
+    out += `<text x="${lblX}" y="${Math.max(pad.t + 36, ay - 10)}" fill="#fde047" font-size="11" font-family="monospace" font-weight="800" text-anchor="${lblAnchor}">${optTag}</text>`;
 
     out += `<text x="${pad.l + pw / 2}" y="${H - 8}" fill="#93a4be" font-size="11.5" font-weight="600" text-anchor="middle">VRAM Total en Ejecución (GB decimales: Pesos + Estado GDN + KV Cache + CUDA Graphs)</text>`;
     out += `<text x="16" y="${pad.t + ph / 2}" fill="#93a4be" font-size="11.5" font-weight="600" text-anchor="middle" transform="rotate(-90 16 ${pad.t + ph / 2})">${isQual ? "Calidad Retenida Q_ret = 100·exp(-ΔKL) (%)" : "Divergencia ΔKL (nats) — menor es mejor"}</text>`;
@@ -2541,13 +3643,77 @@
       runImport($("txtImportJson").value);
     });
 
-    const setMode = (m) => {
+    const setUiMode = (m) => {
+      state.uiMode = m === "advanced" ? "advanced" : "base";
+      document.body.classList.toggle("ui-mode-base", state.uiMode === "base");
+      document.body.classList.toggle("ui-mode-advanced", state.uiMode === "advanced");
+      $("btnUiBase").classList.toggle("active", state.uiMode === "base");
+      $("btnUiAdvanced").classList.toggle("active", state.uiMode === "advanced");
+      $("btnUiBase").setAttribute("aria-selected", state.uiMode === "base" ? "true" : "false");
+      $("btnUiAdvanced").setAttribute("aria-selected", state.uiMode === "advanced" ? "true" : "false");
+      if (state.uiMode === "advanced" && state.lastOpt) {
+        // Carry over exact Auto-Solver parameters cleanly into manual sliders
+        setMode("manual", true);
+      }
+      renderAll();
+    };
+    $("btnUiBase").addEventListener("click", () => setUiMode("base"));
+    $("btnUiAdvanced").addEventListener("click", () => setUiMode("advanced"));
+
+    // Base Mode Target RAM / VRAM Slider (instant < 2 ms live auto-solve on input!)
+    $("sldBaseBudget").addEventListener("input", (e) => {
+      state.budgetGB = Math.min(512, Math.max(4, parseFloat(e.target.value) || 24));
+      renderAll({ fromBudgetDrag: true });
+    });
+    $("sldBaseBudget").addEventListener("change", () => {
+      renderCatalogTable();
+    });
+    document.querySelectorAll("#hwPresetChips .hw-chip").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.budgetGB = parseFloat(btn.dataset.budget) || 24;
+        renderAll();
+      });
+    });
+    document.querySelectorAll("#baseCtxPills .pill-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.T_ctx = parseInt(btn.dataset.ctx, 10) || 32768;
+        renderAll();
+      });
+    });
+    document.querySelectorAll("#basePriorityPills .pill-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.priority = btn.dataset.priority || "balanced";
+        renderAll();
+      });
+    });
+
+    // Advanced Mode Auto-Optimal Sync Bar
+    $("sldAdvBudget").addEventListener("input", (e) => {
+      state.budgetGB = Math.min(512, Math.max(4, parseFloat(e.target.value) || 24));
+      updateBudgetSliderVisuals();
+      renderAll({ fromBudgetDrag: true });
+    });
+    $("btnApplyAutoBudget").addEventListener("click", () => {
+      const opt = solveOptimalForBudget(state.budgetGB, state.T_ctx, state.priority, state.arch, {
+        B: state.B, TP: 1, soliton: state.soliton, pesq: state.pesq, engramOffload: state.engramOffload, gdnFP32: state.gdnFP32
+      });
+      state.b2 = opt.b2; state.b3 = opt.b3; state.b4 = opt.b4; state.c_kv = opt.c_kv;
+      state.kvMode = opt.kvMode; state.svdRank = opt.svdRank; state.sliceRatio = opt.sliceRatio;
+      state.offload = opt.offload; state.TP = opt.recommendedTP; state.targetKL = opt.kl_total;
+      $("selKvDtype").value = state.kvMode;
+      $("chkOffload").checked = state.offload;
+      $("selTP").value = String(state.TP);
+      setMode("manual", true);
+      renderAll();
+    });
+
+    const setMode = (m, silent) => {
       state.mode = m;
       $("btnModeKKT").classList.toggle("active", m === "kkt");
       $("btnModeManual").classList.toggle("active", m === "manual");
       $("kktCard").classList.toggle("hidden", m !== "kkt");
       $("manualCard").classList.toggle("hidden", m !== "manual");
-      renderAll();
+      if (!silent) renderAll();
     };
     $("btnModeKKT").addEventListener("click", () => setMode("kkt"));
     $("btnModeManual").addEventListener("click", () => setMode("manual"));
@@ -2579,6 +3745,8 @@
     $("sldB3").addEventListener("input", e => { state.b3 = parseFloat(e.target.value); renderAll(); });
     $("sldB4").addEventListener("input", e => { state.b4 = parseFloat(e.target.value); renderAll(); });
     $("sldCkv").addEventListener("input", e => { state.c_kv = parseInt(e.target.value, 10); renderAll(); });
+    $("sldSvdRank").addEventListener("input", e => { state.svdRank = parseInt(e.target.value, 10); renderAll(); });
+    $("sldSliceRatio").addEventListener("input", e => { state.sliceRatio = (parseInt(e.target.value, 10) || 0) / 100.0; renderAll(); });
     $("sldCtx").addEventListener("input", e => { state.T_ctx = Math.round(Math.pow(2, parseFloat(e.target.value))); renderAll(); });
     $("sldBatch").addEventListener("input", e => { state.B = parseInt(e.target.value, 10); renderAll(); });
     $("selKvDtype").addEventListener("change", e => {
@@ -2659,6 +3827,11 @@
       const mx = ((e.clientX - rect.left) / rect.width) * m.W;
       if (mx < m.pad.l || mx > m.W - m.pad.r) return;
       const xGB = m.minX + ((mx - m.pad.l) / m.pw) * (m.maxX - m.minX);
+      if (state.uiMode === "base") {
+        state.budgetGB = Math.min(512, Math.max(4, Math.round(xGB * 2) / 2));
+        renderAll();
+        return;
+      }
       const r = solveKKTForTargetVRAM(state.arch, getEnvCfg(), xGB);
       state.targetKL = r.kl_total;
       if (state.mode === "manual") { state.b2 = r.b2; state.b3 = r.b3; state.b4 = r.b4; state.c_kv = r.c_kv; }
