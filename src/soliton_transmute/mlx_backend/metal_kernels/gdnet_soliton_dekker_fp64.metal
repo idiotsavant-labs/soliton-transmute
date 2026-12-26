@@ -117,7 +117,7 @@ static inline float2 fwht_64_simd(float2 v, uint lane) {
 // -----------------------------------------------------------------------------
 
 static inline float stable_softplus(float z) {
-    return log1p(exp(-fabs(z))) + max(z, 0.0f);
+    return log(1.0f + exp(-fabs(z))) + max(z, 0.0f);
 }
 
 static inline float householder_cayley_beta(float b_orig, float delta_b) {

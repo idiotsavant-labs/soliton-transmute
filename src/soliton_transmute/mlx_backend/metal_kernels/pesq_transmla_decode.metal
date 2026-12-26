@@ -124,16 +124,16 @@ kernel void pesq_transmla_absorbed_decode(
     const uint c_words_per_tok = n_c_blocks * c_words_per_grp;
 
     // Bank-conflict-padded threadgroup memory (+4 half stride per row).
+    // Total ~17.1 KB (strictly <= 32 KB Apple Silicon hardware threadgroup limit, supports any c_kv_dim!).
     threadgroup half  tg_c[64][68];
     threadgroup half  tg_q_tile[8][68];
     threadgroup float tg_q_rope[8][64];
-    threadgroup float tg_scores_lat[8][64];
-    threadgroup float tg_scores_tot[8][64];
+    threadgroup float tg_scores[8][64];
     threadgroup half  tg_probs[8][68];
+    threadgroup float tg_o_tile[8][64];
     threadgroup float tg_m_prev[8];
     threadgroup float tg_l_prev[8];
     threadgroup float tg_alpha[8];
-    threadgroup float tg_o_lat[8][768]; // Supports c_kv_dim up to 768
 
     // -------------------------------------------------------------------------
     // Step 1: Load & optionally FWHT-64 rotate q_rope for the GQA head group.
@@ -142,6 +142,10 @@ kernel void pesq_transmla_absorbed_decode(
         if (tid < ROPE_DIM) {
             tg_q_rope[r][tid] = float(q_rope[(q_head_off + r) * ROPE_DIM + tid]);
         }
+        const uint out_base = (q_head_off + r) * p.c_kv_dim;
+        for (uint c = tid; c < p.c_kv_dim; c += 128u) {
+            out_o_lat[out_base + c] = 0.0f;
+        }
     }
     if (tid < 8u) {
         tg_m_prev[tid] = -INFINITY;
@@ -149,9 +153,6 @@ kernel void pesq_transmla_absorbed_decode(
         tg_alpha[tid]  = 1.0f;
     }
     for (uint r = 0u; r < 8u; ++r) {
-        for (uint c = tid; c < p.c_kv_dim; c += 128u) {
-            tg_o_lat[r][c] = 0.0f;
-        }
         if (tid < TILE_K) {
             tg_probs[r][tid] = half(0.0h);
         }
@@ -179,7 +180,7 @@ kernel void pesq_transmla_absorbed_decode(
         // Zero latent score accumulator for this 64-token tile.
         for (uint r = 0u; r < 8u; ++r) {
             if (tid < TILE_K) {
-                tg_scores_lat[r][tid] = 0.0f;
+                tg_scores[r][tid] = 0.0f;
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -251,7 +252,7 @@ kernel void pesq_transmla_absorbed_decode(
             for (uint blk_step = 0u; blk_step < 2u; ++blk_step) {
                 const uint k_blk = (simd_id * 2u + blk_step) * 8u;
                 simdgroup_matrix<float, 8, 8> acc;
-                simdgroup_load(acc, &tg_scores_lat[0][k_blk], TILE_K);
+                simdgroup_load(acc, &tg_scores[0][k_blk], TILE_K);
 
                 for (uint d_blk = 0u; d_blk < GROUP_SZ; d_blk += 8u) {
                     simdgroup_matrix<half, 8, 8> mat_q;
@@ -261,7 +262,7 @@ kernel void pesq_transmla_absorbed_decode(
                     simdgroup_load(mat_c_t, &tg_c[k_blk][d_blk], TG_STRIDE, ulong2(0, 0), true);
                     simdgroup_multiply_accumulate(acc, mat_q, mat_c_t, acc);
                 }
-                simdgroup_store(acc, &tg_scores_lat[0][k_blk], TILE_K);
+                simdgroup_store(acc, &tg_scores[0][k_blk], TILE_K);
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
         }
@@ -303,12 +304,12 @@ kernel void pesq_transmla_absorbed_decode(
                         dot_rope = fma(tg_q_rope[r][d], k_r_reg[d], dot_rope);
                     }
                     // CRITICAL INVARIANT: inv_rms_k scales ONLY the K latent dot product!
-                    float logit = p.scaling * fma(r_k, tg_scores_lat[r][k_idx], dot_rope);
-                    tg_scores_tot[r][k_idx] = logit;
+                    float logit = p.scaling * fma(r_k, tg_scores[r][k_idx], dot_rope);
+                    tg_scores[r][k_idx] = logit;
                 }
             } else {
                 for (uint r = 0u; r < n_rep; ++r) {
-                    tg_scores_tot[r][k_idx] = -INFINITY;
+                    tg_scores[r][k_idx] = -INFINITY;
                 }
             }
         }
@@ -321,7 +322,7 @@ kernel void pesq_transmla_absorbed_decode(
             const uint r = tid;
             float m_tile = -INFINITY;
             for (uint k = 0u; k < tile_len; ++k) {
-                m_tile = max(m_tile, tg_scores_tot[r][k]);
+                m_tile = max(m_tile, tg_scores[r][k]);
             }
             float m_old = tg_m_prev[r];
             float m_new = max(m_old, m_tile);
@@ -329,7 +330,7 @@ kernel void pesq_transmla_absorbed_decode(
 
             float l_tile = 0.0f;
             for (uint k = 0u; k < TILE_K; ++k) {
-                float p_val = (k < tile_len) ? exp(tg_scores_tot[r][k] - m_new) : 0.0f;
+                float p_val = (k < tile_len) ? exp(tg_scores[r][k] - m_new) : 0.0f;
                 tg_probs[r][k] = half(p_val);
                 l_tile += p_val;
             }
@@ -387,20 +388,22 @@ kernel void pesq_transmla_absorbed_decode(
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
 
-            // Rescale existing o_lat by online softmax alpha[r].
-            for (uint r = 0u; r < n_rep; ++r) {
+            // Load & rescale existing 64-col tile of out_o_lat into tg_o_tile[8][64].
+            for (uint r = 0u; r < 8u; ++r) {
                 if (tid < GROUP_SZ) {
-                    tg_o_lat[r][c_off + tid] *= tg_alpha[r];
+                    tg_o_tile[r][tid] = (r < n_rep)
+                        ? (out_o_lat[(q_head_off + r) * p.c_kv_dim + c_off + tid] * tg_alpha[r])
+                        : 0.0f;
                 }
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
 
             // simdgroup_matrix<half, 8, 8> accumulation:
-            //   o_lat[0..7, c_off + d_blk..d_blk+7] += P[0..7, 0..63] * C[0..63, d_blk..d_blk+7]
+            //   tg_o_tile[0..7, d_blk..d_blk+7] += P[0..7, 0..63] * C[0..63, d_blk..d_blk+7]
             for (uint blk_step = 0u; blk_step < 2u; ++blk_step) {
                 const uint d_blk = (simd_id * 2u + blk_step) * 8u;
                 simdgroup_matrix<float, 8, 8> acc_v;
-                simdgroup_load(acc_v, &tg_o_lat[0][c_off + d_blk], 768u);
+                simdgroup_load(acc_v, &tg_o_tile[0][d_blk], GROUP_SZ);
 
                 for (uint k_blk = 0u; k_blk < TILE_K; k_blk += 8u) {
                     simdgroup_matrix<half, 8, 8> mat_p;
@@ -409,20 +412,28 @@ kernel void pesq_transmla_absorbed_decode(
                     simdgroup_load(mat_c, &tg_c[k_blk][d_blk], TG_STRIDE);
                     simdgroup_multiply_accumulate(acc_v, mat_p, mat_c, acc_v);
                 }
-                simdgroup_store(acc_v, &tg_o_lat[0][c_off + d_blk], 768u);
+                simdgroup_store(acc_v, &tg_o_tile[0][d_blk], GROUP_SZ);
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+
+            // Write updated 64-col tile back to L1/L2-hot out_o_lat.
+            for (uint r = 0u; r < n_rep; ++r) {
+                if (tid < GROUP_SZ) {
+                    out_o_lat[(q_head_off + r) * p.c_kv_dim + c_off + tid] = tg_o_tile[r][tid];
+                }
             }
             threadgroup_barrier(mem_flags::mem_threadgroup);
         }
     }
 
     // -------------------------------------------------------------------------
-    // Step 3: Normalize by final online softmax denominator l_prev and write out.
+    // Step 3: Normalize by final online softmax denominator l_prev in-place.
     // -------------------------------------------------------------------------
     for (uint r = 0u; r < n_rep; ++r) {
         const float inv_l = 1.0f / max(tg_l_prev[r], 1e-12f);
         const uint out_base = (q_head_off + r) * p.c_kv_dim;
         for (uint c = tid; c < p.c_kv_dim; c += 128u) {
-            out_o_lat[out_base + c] = tg_o_lat[r][c] * inv_l;
+            out_o_lat[out_base + c] *= inv_l;
         }
     }
 }
