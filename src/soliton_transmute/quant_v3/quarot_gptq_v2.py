@@ -44,6 +44,7 @@ from soliton_transmute.quant_v3.e8_svd import (
     _E8P_CODEBOOK_FP32,
     _nearest_e8p_indices_chunked,
     _pack_sign_bits,
+    _top_r_svd_randomized_gpu,
     _unpack_sign_bits,
     fwht,
     pack_symmetric_int4,
@@ -390,14 +391,282 @@ def _damped_cholesky_inverse_upper(
         h_damped[idx, idx] += lam
         try:
             chol = torch.linalg.cholesky(h_damped)
+            del h_damped
             h_inv = torch.cholesky_inverse(chol)
+            del chol
             # Symmetrize inverse before taking upper Cholesky
             h_inv = 0.5 * (h_inv + h_inv.T)
             h_inv_upper = torch.linalg.cholesky(h_inv, upper=True)
+            del h_inv
             return h_inv_upper, lam
         except RuntimeError:
             continue
     raise RuntimeError(f"Adaptive Cholesky escalation failed for Hessian of shape {tuple(h.shape)}")
+
+
+def _apply_had_block_2d(mat: torch.Tensor, had_block: int) -> torch.Tensor:
+    """Apply normalized blockwise Walsh-Hadamard transform ``I_m (x) H_B`` along columns."""
+    if had_block <= 1:
+        return mat
+    if mat.ndim != 2:
+        raise ValueError(f"Expected 2D matrix for _apply_had_block_2d, got {tuple(mat.shape)}")
+    out_f, in_f = mat.shape
+    if (had_block & (had_block - 1)) != 0 or in_f % had_block != 0:
+        raise ValueError(f"had_block ({had_block}) must be a power of 2 dividing in_features ({in_f})")
+    return fwht(mat.reshape(out_f, in_f // had_block, had_block)).reshape(out_f, in_f)
+
+
+def _fwht_hessian_2d(h: torch.Tensor, had_block: int) -> torch.Tensor:
+    """Compute exact rotated Hessian ``H_rot = Q @ H @ Q`` with ``Q = I_m (x) H_{had_block}``.
+
+    Since ``Q`` is symmetric orthogonal (``Q^T = Q``, ``Q^2 = I``),
+    ``H_rot = fwht_cols(fwht_cols(H, B).T, B).T`` preserves quadratic forms identically:
+    ``v^T H v == (v Q)^T H_rot (v Q)``.
+    """
+    if had_block <= 1:
+        return h
+    if h.ndim != 2 or h.shape[0] != h.shape[1]:
+        raise ValueError(f"Expected square 2D Hessian, got {tuple(h.shape)}")
+    dim = h.shape[0]
+    if (had_block & (had_block - 1)) != 0 or dim % had_block != 0:
+        raise ValueError(f"had_block ({had_block}) must be a power of 2 dividing dim ({dim})")
+    h_rot = _apply_had_block_2d(h, had_block)
+    h_rot = _apply_had_block_2d(h_rot.T.contiguous(), had_block).T.contiguous()
+    return 0.5 * (h_rot + h_rot.T)
+
+
+def _compute_hessian_loss(diff: torch.Tensor, h: torch.Tensor, chunk_rows: int = 4096) -> float:
+    """Compute exact ``Tr(diff @ H @ diff^T)`` with chunked rows for low VRAM."""
+    out_f = diff.shape[0]
+    h_eval = h.to(device=diff.device, dtype=diff.dtype)
+    total = 0.0
+    for r0 in range(0, out_f, chunk_rows):
+        r1 = min(r0 + chunk_rows, out_f)
+        dc = diff[r0:r1]
+        total += float(torch.sum((dc @ h_eval) * dc, dtype=torch.float64).item())
+    return total
+
+
+def _fit_e8p_group_scale(
+    g_slice_f32: torch.Tensor,
+    cb32: torch.Tensor,
+    cb_norm_sq: torch.Tensor,
+    num_iters: int = 2,
+) -> torch.Tensor:
+    """Fit FP16 E8P group scale for a single group slice ``[out_f, g_len]``."""
+    out_f, g_len = g_slice_f32.shape
+    vecs_per_group = g_len // 8
+    g_blk = g_slice_f32.reshape(out_f, vecs_per_group, 8)
+    abs_g = g_blk.abs()
+    s = torch.clamp(g_blk.pow(2).mean(dim=(1, 2)).sqrt() / 0.92, min=1e-8)
+    flat_abs = abs_g.reshape(-1, 8)
+    for _ in range(max(1, num_iters)):
+        s_vec = s.unsqueeze(-1).expand(out_f, vecs_per_group).reshape(-1, 1)
+        idx_flat = _nearest_e8p_indices_chunked(flat_abs, s_vec, cb32, cb_norm_sq)
+        chosen = cb32[idx_flat].reshape(out_f, vecs_per_group, 8)
+        num = (abs_g * chosen).sum(dim=(1, 2))
+        den = (chosen * chosen).sum(dim=(1, 2))
+        s = torch.where(den > 1e-12, num / torch.clamp(den, min=1e-12), s)
+        s = torch.clamp(s, min=1e-8)
+    return s.to(torch.float16)
+
+
+def _extract_activation_aware_svd(
+    target_w: torch.Tensor,
+    l_x: torch.Tensor,
+    eff_rank: int,
+    *,
+    use_fast_svd: bool,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Compute Frobenius-balanced FP16 ``(B_r, A_r)`` minimizing ``||(target_w - B A) L_x||_F``."""
+    out_f, in_f = target_w.shape
+    svd_dtype = l_x.dtype
+    wl = target_w.to(dtype=svd_dtype) @ l_x
+    if use_fast_svd and eff_rank <= min(out_f, in_f) // 4:
+        u_r, s_r, vh_r = _top_r_svd_randomized_gpu(wl, eff_rank, oversample=32, niter=4)
+    else:
+        u, s_vals, vh = torch.linalg.svd(wl, full_matrices=False)
+        u_r = u[:, :eff_rank]
+        s_r = s_vals[:eff_rank]
+        vh_r = vh[:eff_rank, :]
+    s_r = torch.clamp(s_r, min=0.0)
+    sqrt_s = torch.sqrt(s_r)
+    b_tilde = u_r * sqrt_s.unsqueeze(0)
+    a_tilde = sqrt_s.unsqueeze(1) * vh_r
+    a_tilde = torch.linalg.solve_triangular(l_x.T, a_tilde.T, upper=True).T
+
+    norm_b = float(b_tilde.norm().item())
+    norm_a = float(a_tilde.norm().item())
+    if norm_a > 1e-12 and norm_b > 1e-12:
+        c_bal = math.sqrt(norm_b / norm_a)
+        b_tilde = b_tilde / c_bal
+        a_tilde = a_tilde * c_bal
+
+    return b_tilde.to(torch.float16), a_tilde.to(torch.float16)
+
+
+def _cd_polish_scalar(
+    w_target: torch.Tensor,
+    q_deq: torch.Tensor,
+    q_codes: torch.Tensor,
+    scales_fp16: torch.Tensor,
+    h_mat: torch.Tensor,
+    *,
+    family: str,
+    eff_group: int,
+    qmin: int,
+    qmax: int,
+    centroids: torch.Tensor,
+    boundaries: torch.Tensor,
+    cd_iters: int,
+) -> None:
+    """In-place blocked Hessian-weighted coordinate descent + exact Hessian-optimal scale polish."""
+    if cd_iters <= 0:
+        return
+    out_f, in_f = w_target.shape
+    loop_dtype = w_target.dtype
+    h_loop = h_mat.to(device=w_target.device, dtype=loop_dtype)
+    num_groups = (in_f + eff_group - 1) // eff_group
+    err_full = q_deq - w_target
+
+    for _ in range(cd_iters):
+        for g_idx in range(num_groups):
+            g0 = g_idx * eff_group
+            g1 = min(g0 + eff_group, in_f)
+            g_len = g1 - g0
+
+            g_grad = err_full @ h_loop[:, g0:g1]  # [out, g_len]
+            h_gg = h_loop[g0:g1, g0:g1]
+            s_col = scales_fp16[:, g_idx].to(dtype=loop_dtype)
+
+            for i in range(g_len):
+                h_ii = float(h_gg[i, i].item())
+                if h_ii <= 1e-15:
+                    continue
+                q_i = q_deq[:, g0 + i]
+                target_i = q_i - g_grad[:, i] / h_ii
+                if family == "SYM":
+                    q_int = torch.clamp(torch.round(target_i / s_col), qmin, qmax)
+                    q_new = q_int * s_col
+                    code_new = q_int.to(torch.int8)
+                else:
+                    codes = torch.bucketize(target_i / s_col, boundaries)
+                    q_new = centroids[codes] * s_col
+                    code_new = codes.to(torch.uint8)
+                delta = q_new - q_i
+                q_deq[:, g0 + i] = q_new
+                q_codes[:, g0 + i] = code_new
+                g_grad.add_(delta.unsqueeze(1) * h_gg[i, :].unsqueeze(0))
+
+            # Exact Hessian-optimal per-group FP16 scale update with monotonic acceptance
+            s_old = scales_fp16[:, g_idx].to(dtype=loop_dtype)
+            if family == "SYM":
+                c_g = q_codes[:, g0:g1].to(dtype=loop_dtype)
+            else:
+                c_g = centroids[q_codes[:, g0:g1].to(torch.long)]
+            a = ((c_g @ h_gg) * c_g).sum(dim=1)
+            b = (g_grad * c_g).sum(dim=1)
+            ds_opt = torch.where(a > 1e-15, -b / torch.clamp(a, min=1e-15), torch.zeros_like(b))
+            s_cand_fp16 = torch.clamp(s_old + ds_opt, min=1e-8).to(torch.float16)
+            ds_fp16 = s_cand_fp16.to(dtype=loop_dtype) - s_old
+            dl = ds_fp16 * ds_fp16 * a + 2.0 * ds_fp16 * b
+            accept = dl < -1e-15
+            if accept.any():
+                scales_fp16[:, g_idx] = torch.where(accept, s_cand_fp16, scales_fp16[:, g_idx])
+                s_final = scales_fp16[:, g_idx].to(dtype=loop_dtype)
+                q_deq[:, g0:g1] = c_g * s_final.unsqueeze(1)
+
+            err_full[:, g0:g1] = q_deq[:, g0:g1] - w_target[:, g0:g1]
+
+
+def _cd_polish_e8p(
+    r_target: torch.Tensor,
+    q_deq: torch.Tensor,
+    cb_idx: torch.Tensor,
+    sign_bits: torch.Tensor,
+    scales_fp16: torch.Tensor,
+    h_mat: torch.Tensor,
+    *,
+    eff_group: int,
+    cb32: torch.Tensor,
+    cb_norm_sq: torch.Tensor,
+    cd_iters: int,
+) -> None:
+    """In-place Block-8D Hessian-weighted coordinate descent + exact Hessian-optimal scale polish."""
+    if cd_iters <= 0:
+        return
+    out_f, in_f = r_target.shape
+    loop_dtype = r_target.dtype
+    work_dev = r_target.device
+    h_loop = h_mat.to(device=work_dev, dtype=loop_dtype)
+    num_groups = in_f // eff_group
+    vecs_per_group = eff_group // 8
+    eye8 = torch.eye(8, dtype=loop_dtype, device=work_dev)
+    err_full = q_deq - r_target
+
+    for _ in range(cd_iters):
+        for g_idx in range(num_groups):
+            g0 = g_idx * eff_group
+            g1 = g0 + eff_group
+
+            g_grad = err_full @ h_loop[:, g0:g1]  # [out, eff_group]
+            h_gg = h_loop[g0:g1, g0:g1]
+            s_col = scales_fp16[:, g_idx].to(dtype=loop_dtype).unsqueeze(1)
+            s_col_f32 = s_col.to(torch.float32)
+
+            for local_c in range(0, eff_group, 8):
+                b_idx = (g0 + local_c) // 8
+                h_bb = h_gg[local_c : local_c + 8, local_c : local_c + 8]
+                diag_max = float(torch.diag(h_bb).max().item())
+                if diag_max <= 1e-15:
+                    continue
+                reg = max(float(torch.diag(h_bb).mean().item()) * 1e-6, 1e-12)
+                h_bb_reg = h_bb + reg * eye8
+
+                q_b = q_deq[:, g0 + local_c : g0 + local_c + 8]
+                g_b = g_grad[:, local_c : local_c + 8]
+                step_b = torch.linalg.solve(h_bb_reg, g_b.T).T
+                target_b = q_b - step_b
+
+                signs_pos = target_b >= 0
+                s_bits_cand = _pack_sign_bits(signs_pos)
+                signs_pm1 = _unpack_sign_bits(s_bits_cand, loop_dtype)
+                idx_cand = _nearest_e8p_indices_chunked(
+                    target_b.abs().to(torch.float32), s_col_f32, cb32, cb_norm_sq
+                )
+                q_cand = cb32[idx_cand].to(dtype=loop_dtype) * signs_pm1 * s_col
+
+                delta = q_cand - q_b
+                dl = ((delta @ h_bb) * delta).sum(dim=1) + 2.0 * (g_b * delta).sum(dim=1)
+                accept = dl < -1e-15
+                if accept.any():
+                    delta_acc = torch.where(accept.unsqueeze(1), delta, torch.zeros_like(delta))
+                    q_deq[:, g0 + local_c : g0 + local_c + 8] = q_b + delta_acc
+                    cb_idx[:, b_idx] = torch.where(accept, idx_cand.to(torch.uint8), cb_idx[:, b_idx])
+                    sign_bits[:, b_idx] = torch.where(accept, s_bits_cand, sign_bits[:, b_idx])
+                    g_grad.add_(delta_acc @ h_gg[local_c : local_c + 8, :])
+
+            # Exact Hessian-optimal per-group FP16 scale update
+            s_old = scales_fp16[:, g_idx].to(dtype=loop_dtype)
+            b0 = g0 // 8
+            b1 = b0 + vecs_per_group
+            chosen_g = cb32[cb_idx[:, b0:b1].to(torch.long).reshape(-1)].reshape(out_f, vecs_per_group, 8)
+            signs_g = _unpack_sign_bits(sign_bits[:, b0:b1], loop_dtype)
+            c_g = (chosen_g.to(dtype=loop_dtype) * signs_g).reshape(out_f, eff_group)
+
+            a = ((c_g @ h_gg) * c_g).sum(dim=1)
+            b = (g_grad * c_g).sum(dim=1)
+            ds_opt = torch.where(a > 1e-15, -b / torch.clamp(a, min=1e-15), torch.zeros_like(b))
+            s_cand_fp16 = torch.clamp(s_old + ds_opt, min=1e-8).to(torch.float16)
+            ds_fp16 = s_cand_fp16.to(dtype=loop_dtype) - s_old
+            dl = ds_fp16 * ds_fp16 * a + 2.0 * ds_fp16 * b
+            accept_s = dl < -1e-15
+            if accept_s.any():
+                scales_fp16[:, g_idx] = torch.where(accept_s, s_cand_fp16, scales_fp16[:, g_idx])
+                s_final = scales_fp16[:, g_idx].to(dtype=loop_dtype)
+                q_deq[:, g0:g1] = c_g * s_final.unsqueeze(1)
+
+            err_full[:, g0:g1] = q_deq[:, g0:g1] - r_target[:, g0:g1]
 
 
 def _fit_lloyd_max_3bit_scales(
@@ -462,8 +731,21 @@ def _gptq_block8_e8_svd(
     act_order: bool,
     out_dtype: torch.dtype,
     orig_device: torch.device,
+    had_block: int = 0,
+    svd_refit_iters: int = 0,
+    cd_iters: int = 0,
 ) -> GPTQQuantResult:
-    """Activation-aware Top-r SVD FP16 + exact Block-8D Hessian-Guided E8P 2-bit GPTQ."""
+    """Activation-aware Top-r SVD FP16 + exact Block-8D Hessian-Guided E8P 2-bit GPTQ.
+
+    Supports:
+    - ``had_block`` (e.g. ``256``): extracts ``SVD32`` in unrotated space (matching
+      ``codi-engine``), rotates ``(residual, H)`` via exact ``FWHT-B``, runs Block-8D
+      Schur-GPTQ (+ optional CD polish) in the rotated basis, and unrotates ``res_deq``.
+    - Live per-group FP16 scale refresh when ``not act_order``.
+    - ``svd_refit_iters``: post-GPTQ alternating activation-aware Top-r SVD re-fit on
+      ``(W_orig - res_deq) @ L_x``.
+    - ``cd_iters``: blocked Hessian-weighted 8D coordinate descent + exact scale polish.
+    """
     out_f, in_f = w_orig.shape
     work_dev = w_orig.device
     if in_f % 8 != 0:
@@ -471,87 +753,80 @@ def _gptq_block8_e8_svd(
     eff_group = in_f if group_size <= 0 else min(group_size, in_f)
     if in_f % eff_group != 0 or eff_group % 8 != 0:
         raise ValueError(f"group_size ({eff_group}) must divide in_features ({in_f}) and be multiple of 8")
+    if had_block < 0 or (had_block > 1 and ((had_block & (had_block - 1)) != 0 or in_f % had_block != 0)):
+        raise ValueError(f"had_block ({had_block}) must be 0, 1, or a power of 2 dividing in_features ({in_f})")
 
-    # 1. Bound-State Activation-Aware Top-r SVD FP16
+    use_fp32_loop = work_dev.type == "cuda" and in_f >= 2048
+    loop_dtype = torch.float32 if use_fp32_loop else torch.float64
+    chol_dtype = torch.float32 if (work_dev.type == "cuda" and in_f > 8192) else torch.float64
+    use_fast_svd = work_dev.type == "cuda" and min(out_f, in_f) >= 2048
+
+    w_base = w_orig.to(device=work_dev, dtype=loop_dtype)
+    h_sym = h_orig.to(device=work_dev, dtype=chol_dtype)
+    h_sym = 0.5 * (h_sym + h_sym.T)
+
+    # 1. Bound-State Activation-Aware Top-r SVD FP16 (in UNROTATED space, matching codi-engine)
     eff_rank = max(0, min(svd_rank, out_f, in_f))
     b_r_fp16: torch.Tensor | None = None
     a_r_fp16: torch.Tensor | None = None
+    l_x: torch.Tensor | None = None
 
-    h64 = 0.5 * (h_orig.to(torch.float64) + h_orig.to(torch.float64).T)
     if eff_rank > 0:
-        mean_diag = max(float(torch.diag(h64).mean().item()), 1e-8)
+        mean_diag = max(float(torch.diag(h_sym).mean().item()), 1e-8)
         lam_svd = max(damp * mean_diag, 1e-8)
         idx = torch.arange(in_f, device=work_dev)
-        l_x: torch.Tensor | None = None
         for mult in (1.0, 10.0, 100.0, 1e3, 1e4, 1e5):
-            h_reg = h64.clone()
+            h_reg = h_sym.clone()
             h_reg[idx, idx] += lam_svd * mult
             try:
                 l_x = torch.linalg.cholesky(h_reg)
+                del h_reg
                 break
             except RuntimeError:
+                del h_reg
                 continue
+        if l_x is None and chol_dtype == torch.float32:
+            h64_fb = 0.5 * (
+                h_orig.to(device=work_dev, dtype=torch.float64)
+                + h_orig.to(device=work_dev, dtype=torch.float64).T
+            )
+            for mult in (1.0, 10.0, 100.0, 1e3, 1e4, 1e5):
+                h_reg = h64_fb.clone()
+                h_reg[idx, idx] += lam_svd * mult
+                try:
+                    l_x = torch.linalg.cholesky(h_reg).to(dtype=chol_dtype)
+                    del h_reg
+                    break
+                except RuntimeError:
+                    del h_reg
+                    continue
+            del h64_fb
         if l_x is None:
             raise RuntimeError("Cholesky failed during E8+SVD bound-state extraction")
 
-        wl = w_orig.to(torch.float64) @ l_x
-        u, s_vals, vh = torch.linalg.svd(wl, full_matrices=False)
-        u_r = u[:, :eff_rank]
-        s_r = torch.clamp(s_vals[:eff_rank], min=0.0)
-        vh_r = vh[:eff_rank, :]
-        sqrt_s = torch.sqrt(s_r)
-        b_tilde = u_r * sqrt_s.unsqueeze(0)
-        a_tilde = sqrt_s.unsqueeze(1) * vh_r
-        a_tilde = torch.linalg.solve_triangular(l_x.T, a_tilde.T, upper=True).T
-
-        norm_b = float(b_tilde.norm().item())
-        norm_a = float(a_tilde.norm().item())
-        if norm_a > 1e-12 and norm_b > 1e-12:
-            c_bal = math.sqrt(norm_b / norm_a)
-            b_tilde = b_tilde / c_bal
-            a_tilde = a_tilde * c_bal
-
-        b_r_fp16 = b_tilde.to(torch.float16)
-        a_r_fp16 = a_tilde.to(torch.float16)
-        low_rank = b_r_fp16.to(torch.float64) @ a_r_fp16.to(torch.float64)
-        residual_orig = w_orig.to(torch.float64) - low_rank
+        b_r_fp16, a_r_fp16 = _extract_activation_aware_svd(
+            w_base, l_x, eff_rank, use_fast_svd=use_fast_svd
+        )
+        low_rank = b_r_fp16.to(dtype=loop_dtype) @ a_r_fp16.to(dtype=loop_dtype)
+        residual_orig = w_base - low_rank
     else:
-        low_rank = torch.zeros((out_f, in_f), dtype=torch.float64, device=work_dev)
-        residual_orig = w_orig.to(torch.float64).clone()
+        low_rank = torch.zeros((out_f, in_f), dtype=loop_dtype, device=work_dev)
+        residual_orig = w_base.clone()
 
-    # 2. Precompute FP16 per-group scales on residual in original column order
-    cb32 = _E8P_CODEBOOK_FP32.to(device=work_dev, dtype=torch.float32)
-    cb_norm_sq = (cb32 * cb32).sum(dim=1)
-    num_groups = in_f // eff_group
-    vecs_per_group = eff_group // 8
+    # 2. Rotate Hessian H -> H_rot = Q H Q once (reusable across alternating SVD refits)
+    if had_block > 1:
+        h_rot = _fwht_hessian_2d(h_sym, had_block)
+    else:
+        h_rot = h_sym
 
-    res_grp = residual_orig.to(torch.float32).reshape(out_f, num_groups, vecs_per_group, 8)
-    abs_res = res_grp.abs()
-    scales_g = torch.clamp(res_grp.pow(2).mean(dim=(2, 3)).sqrt() / 0.92, min=1e-8)
-    flat_abs = abs_res.reshape(-1, 8)
-    for _ in range(2):
-        s_vec = scales_g.unsqueeze(-1).expand(out_f, num_groups, vecs_per_group).reshape(-1, 1)
-        idx_flat = _nearest_e8p_indices_chunked(flat_abs, s_vec, cb32, cb_norm_sq)
-        chosen = cb32[idx_flat].reshape(out_f, num_groups, vecs_per_group, 8)
-        num = (abs_res * chosen).sum(dim=(2, 3))
-        den = (chosen * chosen).sum(dim=(2, 3))
-        scales_g = torch.where(den > 1e-12, num / torch.clamp(den, min=1e-12), scales_g)
-        scales_g = torch.clamp(scales_g, min=1e-8)
-    scales_fp16 = scales_g.to(torch.float16)
-    scales_f64 = scales_fp16.to(torch.float64)
-
-    # 3. Block-8D ordering (act_order at 8-column lattice block granularity)
+    # 3. Block-8D ordering + Cholesky inverse (computed ONCE on H_rot, reused across refits)
     num_8blocks = in_f // 8
-    h_work = h64.clone()
-    r_work = residual_orig.clone()
-
-    diag_h = torch.diag(h_work)
-    dead = diag_h <= 1e-15
+    h_work = h_rot.clone()
+    dead = torch.diag(h_work) <= 1e-15
     if dead.any():
         h_work[dead, :] = 0.0
         h_work[:, dead] = 0.0
         h_work[dead, dead] = 1.0
-        r_work[:, dead] = 0.0
 
     if act_order:
         block_diag = torch.diag(h_work).reshape(num_8blocks, 8).mean(dim=1)
@@ -559,77 +834,191 @@ def _gptq_block8_e8_svd(
         col_perm = (block_perm.unsqueeze(1) * 8 + torch.arange(8, device=work_dev).unsqueeze(0)).reshape(-1)
         block_invperm = torch.argsort(block_perm)
         col_invperm = torch.argsort(col_perm)
-        r_work = r_work[:, col_perm]
         h_work = h_work[col_perm][:, col_perm]
     else:
         block_perm = torch.arange(num_8blocks, device=work_dev)
+        col_perm = torch.arange(in_f, device=work_dev)
         block_invperm = block_perm
-        col_invperm = torch.arange(in_f, device=work_dev)
+        col_invperm = col_perm
 
-    h_inv_upper, used_damp = _damped_cholesky_inverse_upper(h_work, damp=damp)
+    h_inv_upper_chol, used_damp = _damped_cholesky_inverse_upper(h_work, damp=damp)
+    del h_work
+    h_inv_upper = h_inv_upper_chol.to(dtype=loop_dtype)
+    del h_inv_upper_chol
 
-    # Align macro-block size to multiple of 8
+    cb32 = _E8P_CODEBOOK_FP32.to(device=work_dev, dtype=torch.float32)
+    cb_norm_sq = (cb32 * cb32).sum(dim=1)
+    num_groups = in_f // eff_group
+    vecs_per_group = eff_group // 8
     macro_block = max(8, (block_size // 8) * 8)
-    r_deq_perm = torch.zeros_like(r_work)
-    cb_idx_perm = torch.zeros((out_f, num_8blocks), dtype=torch.uint8, device=work_dev)
-    sign_perm = torch.zeros((out_f, num_8blocks), dtype=torch.uint8, device=work_dev)
     block_perm_list = block_perm.cpu().tolist()
 
-    for i1 in range(0, in_f, macro_block):
-        i2 = min(i1 + macro_block, in_f)
-        count = i2 - i1
-        w1 = r_work[:, i1:i2].clone()
-        q1 = torch.zeros_like(w1)
-        err1 = torch.zeros_like(w1)
-        u1 = h_inv_upper[i1:i2, i1:i2]
+    def _run_e8_gptq_pass(res_unrot: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        res_rot = _apply_had_block_2d(res_unrot, had_block) if had_block > 1 else res_unrot
 
-        for local_c in range(0, count, 8):
-            b_perm_idx = (i1 + local_c) // 8
-            orig_b = block_perm_list[b_perm_idx]
-            g_idx = (orig_b * 8) // eff_group
+        # Precompute per-group FP16 scales in rotated basis
+        scales_fp16 = torch.zeros((out_f, num_groups), dtype=torch.float16, device=work_dev)
+        if act_order:
+            res_grp = res_rot.to(torch.float32).reshape(out_f, num_groups, vecs_per_group, 8)
+            abs_res = res_grp.abs()
+            scales_g = torch.clamp(res_grp.pow(2).mean(dim=(2, 3)).sqrt() / 0.92, min=1e-8)
+            flat_abs = abs_res.reshape(-1, 8)
+            for _ in range(2):
+                s_vec = scales_g.unsqueeze(-1).expand(out_f, num_groups, vecs_per_group).reshape(-1, 1)
+                idx_flat = _nearest_e8p_indices_chunked(flat_abs, s_vec, cb32, cb_norm_sq)
+                chosen = cb32[idx_flat].reshape(out_f, num_groups, vecs_per_group, 8)
+                num = (abs_res * chosen).sum(dim=(2, 3))
+                den = (chosen * chosen).sum(dim=(2, 3))
+                scales_g = torch.where(den > 1e-12, num / torch.clamp(den, min=1e-12), scales_g)
+                scales_g = torch.clamp(scales_g, min=1e-8)
+            scales_fp16 = scales_g.to(torch.float16)
+        scales_loop = scales_fp16.to(dtype=loop_dtype)
 
-            w_blk = w1[:, local_c : local_c + 8]  # [out, 8] fp64
-            s_col = scales_f64[:, g_idx].unsqueeze(1)  # [out, 1]
+        r_work = res_rot.clone()
+        if dead.any():
+            r_work[:, dead] = 0.0
+        if act_order:
+            r_work = r_work[:, col_perm]
 
-            signs_pos = w_blk >= 0
-            s_bits = _pack_sign_bits(signs_pos)
-            signs_pm1 = _unpack_sign_bits(s_bits, torch.float64)
+        r_deq_perm = torch.zeros_like(r_work)
+        cb_idx_perm = torch.zeros((out_f, num_8blocks), dtype=torch.uint8, device=work_dev)
+        sign_perm = torch.zeros((out_f, num_8blocks), dtype=torch.uint8, device=work_dev)
 
-            abs_blk_f32 = w_blk.abs().to(torch.float32)
-            idx_blk = _nearest_e8p_indices_chunked(
-                abs_blk_f32, s_col.to(torch.float32), cb32, cb_norm_sq
+        for i1 in range(0, in_f, macro_block):
+            i2 = min(i1 + macro_block, in_f)
+            count = i2 - i1
+            w1 = r_work[:, i1:i2].clone()
+            q1 = torch.zeros_like(w1)
+            err1 = torch.zeros_like(w1)
+            u1 = h_inv_upper[i1:i2, i1:i2]
+
+            for local_c in range(0, count, 8):
+                col_abs = i1 + local_c
+                b_perm_idx = col_abs // 8
+                orig_b = block_perm_list[b_perm_idx]
+                g_idx = (orig_b * 8) // eff_group
+
+                # Bug #2 fix: live per-group scale refresh when not act_order
+                if (not act_order) and (col_abs % eff_group == 0):
+                    g_end = min(col_abs + eff_group, in_f)
+                    if g_end <= i2:
+                        g_live = w1[:, local_c : local_c + (g_end - col_abs)]
+                    else:
+                        g_live = torch.cat([w1[:, local_c:count], r_work[:, i2:g_end]], dim=1)
+                    s_new_fp16 = _fit_e8p_group_scale(g_live.to(torch.float32), cb32, cb_norm_sq, num_iters=2)
+                    scales_fp16[:, g_idx] = s_new_fp16
+                    scales_loop[:, g_idx] = s_new_fp16.to(dtype=loop_dtype)
+
+                w_blk = w1[:, local_c : local_c + 8]  # [out, 8]
+                s_col = scales_loop[:, g_idx].unsqueeze(1)  # [out, 1]
+
+                signs_pos = w_blk >= 0
+                s_bits = _pack_sign_bits(signs_pos)
+                signs_pm1 = _unpack_sign_bits(s_bits, loop_dtype)
+
+                abs_blk_f32 = w_blk.abs().to(torch.float32)
+                idx_blk = _nearest_e8p_indices_chunked(
+                    abs_blk_f32, s_col.to(torch.float32), cb32, cb_norm_sq
+                )
+                chosen_loop = cb32[idx_blk].to(dtype=loop_dtype)
+                q_blk = chosen_loop * signs_pm1 * s_col
+
+                q1[:, local_c : local_c + 8] = q_blk
+                cb_idx_perm[:, b_perm_idx] = idx_blk.to(torch.uint8)
+                sign_perm[:, b_perm_idx] = s_bits
+
+                # Exact 8x8 block Schur-complement OBS update:
+                # Err_b = (W_b - Q_b) @ U_bb^{-1}  <=>  U_bb^T @ Err_b^T = (W_b - Q_b)^T
+                u_bb = u1[local_c : local_c + 8, local_c : local_c + 8]
+                diff_blk = w_blk - q_blk
+                err_blk = torch.linalg.solve_triangular(u_bb.T, diff_blk.T, upper=False).T
+                err1[:, local_c : local_c + 8] = err_blk
+                if local_c + 8 < count:
+                    w1[:, local_c + 8 :] -= err_blk @ u1[local_c : local_c + 8, local_c + 8 :]
+
+            r_deq_perm[:, i1:i2] = q1
+            if i2 < in_f:
+                r_work[:, i2:] -= err1 @ h_inv_upper[i1:i2, i2:]
+
+        res_deq_rot = r_deq_perm[:, col_invperm] if act_order else r_deq_perm
+        cb_idx_out = cb_idx_perm[:, block_invperm] if act_order else cb_idx_perm
+        sign_bits_out = sign_perm[:, block_invperm] if act_order else sign_perm
+        res_deq_unrot = _apply_had_block_2d(res_deq_rot, had_block) if had_block > 1 else res_deq_rot
+        return res_deq_rot, res_deq_unrot, cb_idx_out, sign_bits_out, scales_fp16
+
+    res_deq_rot, res_deq, cb_idx, sign_bits, scales_fp16 = _run_e8_gptq_pass(residual_orig)
+    w_deq = low_rank + res_deq
+    best_loss = _compute_hessian_loss(w_base - w_deq, h_sym)
+
+    # 4. Improvement #3: Post-GPTQ Alternating SVD32 Re-Fit
+    if eff_rank > 0 and l_x is not None and svd_refit_iters > 0:
+        for refit_it in range(svd_refit_iters):
+            b_cand, a_cand = _extract_activation_aware_svd(
+                w_base - res_deq, l_x, eff_rank, use_fast_svd=use_fast_svd
             )
-            chosen_f64 = cb32[idx_blk].to(torch.float64)
-            q_blk = chosen_f64 * signs_pm1 * s_col
+            low_rank_cand = b_cand.to(dtype=loop_dtype) @ a_cand.to(dtype=loop_dtype)
+            w_deq_cand = low_rank_cand + res_deq
+            cand_loss = _compute_hessian_loss(w_base - w_deq_cand, h_sym)
+            if cand_loss < best_loss:
+                b_r_fp16, a_r_fp16 = b_cand, a_cand
+                low_rank = low_rank_cand
+                w_deq = w_deq_cand
+                best_loss = cand_loss
 
-            q1[:, local_c : local_c + 8] = q_blk
-            cb_idx_perm[:, b_perm_idx] = idx_blk.to(torch.uint8)
-            sign_perm[:, b_perm_idx] = s_bits
+            if refit_it + 1 < svd_refit_iters:
+                res_rot_next, res_deq_next, cb_next, sign_next, scales_next = _run_e8_gptq_pass(
+                    w_base - low_rank
+                )
+                w_deq_next = low_rank + res_deq_next
+                next_loss = _compute_hessian_loss(w_base - w_deq_next, h_sym)
+                if next_loss < best_loss:
+                    res_deq_rot, res_deq = res_rot_next, res_deq_next
+                    cb_idx, sign_bits, scales_fp16 = cb_next, sign_next, scales_next
+                    w_deq = w_deq_next
+                    best_loss = next_loss
+                else:
+                    break
 
-            # Exact 8x8 block Schur-complement OBS update:
-            # Err_b = (W_b - Q_b) @ U_bb^{-1}  <=>  U_bb^T @ Err_b^T = (W_b - Q_b)^T
-            u_bb = u1[local_c : local_c + 8, local_c : local_c + 8]
-            diff_blk = w_blk - q_blk  # [out, 8]
-            err_blk = torch.linalg.solve_triangular(u_bb.T, diff_blk.T, upper=False).T
-            err1[:, local_c : local_c + 8] = err_blk
-            if local_c + 8 < count:
-                w1[:, local_c + 8 :] -= err_blk @ u1[local_c : local_c + 8, local_c + 8 :]
+    # 5. Improvement #4: Post-GPTQ / Post-Refit Block-8D Hessian Coordinate Descent + Scale Polish
+    if cd_iters > 0:
+        res_target_cur = w_base - low_rank
+        res_target_rot = _apply_had_block_2d(res_target_cur, had_block) if had_block > 1 else res_target_cur
+        _cd_polish_e8p(
+            res_target_rot,
+            res_deq_rot,
+            cb_idx,
+            sign_bits,
+            scales_fp16,
+            h_rot,
+            eff_group=eff_group,
+            cb32=cb32,
+            cb_norm_sq=cb_norm_sq,
+            cd_iters=cd_iters,
+        )
+        res_deq = _apply_had_block_2d(res_deq_rot, had_block) if had_block > 1 else res_deq_rot
+        w_deq = low_rank + res_deq
+        best_loss = _compute_hessian_loss(w_base - w_deq, h_sym)
 
-        r_deq_perm[:, i1:i2] = q1
-        if i2 < in_f:
-            r_work[:, i2:] -= err1 @ h_inv_upper[i1:i2, i2:]
+        # Final SVD refit pass to absorb any residual low-rank error left after CD polish
+        if eff_rank > 0 and l_x is not None and svd_refit_iters > 0:
+            b_cand, a_cand = _extract_activation_aware_svd(
+                w_base - res_deq, l_x, eff_rank, use_fast_svd=use_fast_svd
+            )
+            low_rank_cand = b_cand.to(dtype=loop_dtype) @ a_cand.to(dtype=loop_dtype)
+            w_deq_cand = low_rank_cand + res_deq
+            cand_loss = _compute_hessian_loss(w_base - w_deq_cand, h_sym)
+            if cand_loss < best_loss:
+                b_r_fp16, a_r_fp16 = b_cand, a_cand
+                low_rank = low_rank_cand
+                w_deq = w_deq_cand
+                best_loss = cand_loss
 
-    res_deq = r_deq_perm[:, col_invperm]
-    cb_idx = cb_idx_perm[:, block_invperm]
-    sign_bits = sign_perm[:, block_invperm]
-
-    w_deq64 = low_rank + res_deq
-    diff = w_orig.to(torch.float64) - w_deq64
-    hessian_loss = float(torch.sum((diff @ h64) * diff).item())
+    diff = w_base - w_deq
+    hessian_loss = best_loss
     mse = float(diff.pow(2).mean().item())
-    sig_pow = float(w_orig.to(torch.float64).pow(2).mean().item())
+    sig_pow = float(w_base.pow(2).mean().item())
     snr_db = 10.0 * math.log10(max(sig_pow, 1e-12) / max(mse, 1e-12))
-    rel_frob = float((diff.norm() / (w_orig.to(torch.float64).norm() + 1e-12)).item())
+    rel_frob = float((diff.norm() / (w_base.norm() + 1e-12)).item())
 
     total_bits = (
         cb_idx.numel() * 8
@@ -650,7 +1039,7 @@ def _gptq_block8_e8_svd(
 
     return GPTQQuantResult(
         scheme=scheme,
-        weight_deq=w_deq64.to(device=orig_device, dtype=out_dtype),
+        weight_deq=w_deq.to(device=orig_device, dtype=out_dtype),
         tensors=payload,
         group_size=eff_group,
         block_size=macro_block,
@@ -660,7 +1049,12 @@ def _gptq_block8_e8_svd(
         rel_frob_error=rel_frob,
         snr_db=snr_db,
         bpw=bpw,
-        extra={"svd_rank": eff_rank},
+        extra={
+            "svd_rank": eff_rank,
+            "had_block": had_block,
+            "svd_refit_iters": svd_refit_iters,
+            "cd_iters": cd_iters,
+        },
     )
 
 
@@ -677,6 +1071,9 @@ def gptq_hessian_quantize(
     svd_rank: int | None = None,
     pack_weights: bool = False,
     device: torch.device | str | None = None,
+    had_block: int = 0,
+    svd_refit_iters: int = 0,
+    cd_iters: int = 0,
 ) -> GPTQQuantResult:
     """True Hessian-guided blocked Cholesky GPTQ quantizer.
 
@@ -688,10 +1085,18 @@ def gptq_hessian_quantize(
     - ``W4_SYM_G64``, ``W4_SYM_G32``, ``W4_SYM_G128``, ``W6_SYM_G64``, ``W8_SYM_PC``
     - ``W3_LLOYD_G64`` (optimal 8-level Gaussian Lloyd-Max 3-bit)
     - ``W2_E8_SVD32_G64``, ``W2_E8_SVD16_G64``, ``W2_E8_G64`` (Bound-State SVD + Block-8D E8P)
+
+    Optional Soliton upgrades (default ``0`` for backward compatibility):
+    - ``had_block`` (e.g. ``256``): exact block-FWHT rotation of both ``W`` and ``H``
+      (``H_rot = H_B @ H @ H_B``), emitting rotated-basis codes compatible with ``codi-engine``.
+    - ``svd_refit_iters``: post-GPTQ alternating activation-aware SVD32 re-fit for E8+SVD.
+    - ``cd_iters``: post-GPTQ blocked Hessian-weighted coordinate descent + exact scale polish.
     """
     if weight.ndim != 2:
         raise ValueError(f"Expected 2D weight matrix, got {tuple(weight.shape)}")
     out_features, in_features = weight.shape
+    if had_block < 0 or (had_block > 1 and ((had_block & (had_block - 1)) != 0 or in_features % had_block != 0)):
+        raise ValueError(f"had_block ({had_block}) must be 0, 1, or a power of 2 dividing in_features ({in_features})")
 
     orig_device = weight.device
     work_device = torch.device(device) if device is not None else orig_device
@@ -722,6 +1127,9 @@ def gptq_hessian_quantize(
             act_order=act_order,
             out_dtype=weight.dtype,
             orig_device=orig_device,
+            had_block=had_block,
+            svd_refit_iters=svd_refit_iters,
+            cd_iters=cd_iters,
         )
 
     use_fp32_loop = work_device.type == "cuda" and in_features >= 2048
@@ -729,8 +1137,19 @@ def gptq_hessian_quantize(
     chol_dtype = torch.float32 if (work_device.type == "cuda" and in_features > 8192) else torch.float64
 
     w_orig = weight.to(device=work_device, dtype=loop_dtype)
-    w = w_orig.clone()
-    h = h_orig.to(device=work_device, dtype=chol_dtype).clone()
+    h_sym = h_orig.to(device=work_device, dtype=chol_dtype)
+    h_sym = 0.5 * (h_sym + h_sym.T)
+
+    # Rotate (W, H) into FWHT-B basis when had_block > 1
+    if had_block > 1:
+        w_target = _apply_had_block_2d(w_orig, had_block)
+        h_rot = _fwht_hessian_2d(h_sym, had_block)
+    else:
+        w_target = w_orig
+        h_rot = h_sym
+
+    w = w_target.clone()
+    h = h_rot.clone()
 
     # Neutralize dead columns cleanly
     dead = torch.diag(h) <= 1e-15
@@ -751,7 +1170,9 @@ def gptq_hessian_quantize(
         invperm = perm
 
     h_inv_upper_chol, used_damp = _damped_cholesky_inverse_upper(h, damp=damp)
+    del h
     h_inv_upper = h_inv_upper_chol.to(dtype=loop_dtype)
+    del h_inv_upper_chol
 
     eff_group = in_features if parsed_gs <= 0 else min(parsed_gs, in_features)
     num_groups = (in_features + eff_group - 1) // eff_group
@@ -770,12 +1191,12 @@ def gptq_hessian_quantize(
             for g_idx in range(num_groups):
                 c0 = g_idx * eff_group
                 c1 = min(c0 + eff_group, in_features)
-                max_abs = w_orig[:, c0:c1].abs().amax(dim=1)
+                max_abs = w_target[:, c0:c1].abs().amax(dim=1)
                 scales_orig[:, g_idx] = torch.clamp(max_abs / float(qmax), min=1e-12).to(torch.float16).to(torch.float32)
     else:  # LLOYD3
         if act_order:
             scales_orig = _fit_lloyd_max_3bit_scales(
-                w_orig, eff_group, centroids_32, boundaries_32, num_iters=2
+                w_target, eff_group, centroids_32, boundaries_32, num_iters=2
             )
 
     w_deq_perm = torch.zeros_like(w)
@@ -800,13 +1221,18 @@ def gptq_hessian_quantize(
 
             if (not act_order) and (col_perm % eff_group == 0):
                 g_end = min(col_perm + eff_group, in_features)
+                # Bug #2 fix: read live updated w1 slice instead of stale w[:, col_perm:g_end]
+                if g_end <= i2:
+                    g_live = w1[:, i : i + (g_end - col_perm)]
+                else:
+                    g_live = torch.cat([w1[:, i:count], w[:, i2:g_end]], dim=1)
                 if family == "SYM":
-                    max_abs = w[:, col_perm:g_end].abs().amax(dim=1)
+                    max_abs = g_live.abs().amax(dim=1)
                     scales_orig[:, g_idx] = (
                         torch.clamp(max_abs / float(qmax), min=1e-12).to(torch.float16).to(torch.float32)
                     )
                 else:
-                    g_slice = w[:, col_perm:g_end].to(torch.float32)
+                    g_slice = g_live.to(torch.float32)
                     s_fit = torch.clamp(g_slice.pow(2).mean(dim=-1).sqrt(), min=1e-8)
                     for _ in range(2):
                         c_idx = torch.bucketize(g_slice / s_fit.unsqueeze(-1), boundaries_32)
@@ -841,13 +1267,30 @@ def gptq_hessian_quantize(
         if i2 < in_features:
             w[:, i2:] -= err1 @ h_inv_upper[i1:i2, i2:]
 
-    weight_deq_loop = w_deq_perm[:, invperm]
-    q_orig = q_perm[:, invperm]
+    weight_deq_rot = w_deq_perm[:, invperm] if act_order else w_deq_perm
+    q_orig = q_perm[:, invperm] if act_order else q_perm
     scales_fp16 = scales_orig.to(torch.float16)
 
+    if cd_iters > 0:
+        _cd_polish_scalar(
+            w_target,
+            weight_deq_rot,
+            q_orig,
+            scales_fp16,
+            h_rot,
+            family=family,
+            eff_group=eff_group,
+            qmin=qmin,
+            qmax=qmax,
+            centroids=centroids_loop,
+            boundaries=boundaries_loop,
+            cd_iters=cd_iters,
+        )
+
+    weight_deq_loop = _apply_had_block_2d(weight_deq_rot, had_block) if had_block > 1 else weight_deq_rot
+
     diff = w_orig - weight_deq_loop
-    h_eval = h_orig.to(dtype=loop_dtype, device=work_device)
-    hessian_loss = float(torch.sum((diff @ h_eval) * diff).item())
+    hessian_loss = _compute_hessian_loss(diff, h_sym)
     mse = float(diff.pow(2).mean().item())
     sig_pow = float(w_orig.pow(2).mean().item())
     snr_db = 10.0 * math.log10(max(sig_pow, 1e-12) / max(mse, 1e-12))
@@ -880,6 +1323,7 @@ def gptq_hessian_quantize(
         rel_frob_error=rel_frob,
         snr_db=snr_db,
         bpw=bpw,
+        extra={"had_block": had_block, "cd_iters": cd_iters},
     )
 
 
