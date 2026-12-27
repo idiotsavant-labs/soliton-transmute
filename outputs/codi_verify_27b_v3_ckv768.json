@@ -1,0 +1,180 @@
+{
+  "timestamp_utc": "2026-12-27T16:12:21.391848+00:00",
+  "codi_engine_commit": "3634a00",
+  "model_path": "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi",
+  "dflash2_path": "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi.dflash2",
+  "device_physical_gpu": 1,
+  "low_vram": true,
+  "shortlist_vocab_default": 98304,
+  "bacodi_header": {
+    "magic": "CODI",
+    "version": 1,
+    "flags_hex": "0x1c0",
+    "num_tensors": 1141,
+    "total_file_bytes": 11033559040,
+    "prepacked_imma_tile16": true,
+    "prepacked_w2e8_v5": true,
+    "prepacked_w4_p": false,
+    "mla_c_kv_dim": 768,
+    "kv_transmla_absorbed": null,
+    "soliton_pesq_enabled": null
+  },
+  "load": {
+    "model_load_s": 3.726,
+    "dflash2_load_s": 0.259,
+    "total_load_s": 3.985,
+    "vram_after_load_gib": 11.452,
+    "peak_vram_gib": 11.761,
+    "peak_vram_under_12gib": true
+  },
+  "parity": {
+    "m1_vs_m8_64": {
+      "n_tokens": 64,
+      "diffs": 0,
+      "bit_exact": true
+    },
+    "prose_256": {
+      "n_tokens": 256,
+      "ref_steps": 78,
+      "gpu_loop_steps": 78,
+      "gpu_loop_diffs": 0,
+      "bit_exact": true,
+      "verify_step": {
+        "steps": 78,
+        "total_ms": 1747.05,
+        "ms_per_step": 22.398,
+        "tok_per_s": 145.96,
+        "mean_accepted": 3.2692,
+        "draft_ms": 2.003,
+        "verify_ms": 19.261
+      },
+      "gpu_loop": {
+        "steps": 78,
+        "total_ms": 1748.69,
+        "ms_per_step": 22.419,
+        "tok_per_s": 145.82,
+        "mean_accepted": 3.2692
+      }
+    },
+    "code_256": {
+      "n_tokens": 256,
+      "ref_steps": 67,
+      "gpu_loop_steps": 67,
+      "gpu_loop_diffs": 0,
+      "bit_exact": true,
+      "verify_step": {
+        "steps": 67,
+        "total_ms": 1514.15,
+        "ms_per_step": 22.599,
+        "tok_per_s": 168.41,
+        "mean_accepted": 3.806,
+        "draft_ms": 2.003,
+        "verify_ms": 19.592
+      },
+      "gpu_loop": {
+        "steps": 67,
+        "total_ms": 1511.67,
+        "ms_per_step": 22.562,
+        "tok_per_s": 168.69,
+        "mean_accepted": 3.806
+      }
+    },
+    "multi_turn": {
+      "turn1_tokens": 64,
+      "turn2_tokens": 64,
+      "turn1_diffs": 0,
+      "turn2_diffs": 59,
+      "bit_exact": false
+    },
+    "shortlist_98304_vs_0": {
+      "prose_64_diffs": 0,
+      "code_64_diffs": 0,
+      "prose_256_diffs": 0,
+      "code_256_diffs": 0,
+      "zero_output_loss_64": true,
+      "zero_output_loss": true
+    }
+  },
+  "niah_4k": {
+    "passed": 3,
+    "total": 3,
+    "details": [
+      {
+        "depth_name": "early_10pct",
+        "prompt_tokens": 3415,
+        "expected": "ZQ74-K91M-ALPHA",
+        "answer": "ZQ74-K91M-ALPHA\nassistant\n\nuser",
+        "passed": true,
+        "mean_accepted": 1.6429
+      },
+      {
+        "depth_name": "mid_50pct",
+        "prompt_tokens": 3414,
+        "expected": "VX58-R30P-OMEGA",
+        "answer": "VX58-R30P-OMEGA\n\nuser",
+        "passed": true,
+        "mean_accepted": 1.9167
+      },
+      {
+        "depth_name": "late_90pct",
+        "prompt_tokens": 3415,
+        "expected": "JN82-T64W-DELTA",
+        "answer": "JN82-T64W-DELTA\n\nuser",
+        "passed": true,
+        "mean_accepted": 2.0909
+      }
+    ]
+  },
+  "benchmarks": {
+    "ttft_prompt_tokens": 63,
+    "ttft_ms": 70.27,
+    "pp_1k_ms": 760.42,
+    "pp_1k_tok_per_s": 1346.62,
+    "pp_4k_ms": 4002.63,
+    "pp_4k_tok_per_s": 1023.33,
+    "tg_prose_256": {
+      "steps": 78,
+      "total_ms": 1748.69,
+      "ms_per_step": 22.419,
+      "tok_per_s": 145.82,
+      "mean_accepted": 3.2692,
+      "draft_ms": 2.003,
+      "verify_ms": 19.261
+    },
+    "tg_code_256": {
+      "steps": 67,
+      "total_ms": 1511.67,
+      "ms_per_step": 22.562,
+      "tok_per_s": 168.69,
+      "mean_accepted": 3.806,
+      "draft_ms": 2.003,
+      "verify_ms": 19.592
+    },
+    "tg_prose_256_verify_step": {
+      "steps": 78,
+      "total_ms": 1747.05,
+      "ms_per_step": 22.398,
+      "tok_per_s": 145.96,
+      "mean_accepted": 3.2692,
+      "draft_ms": 2.003,
+      "verify_ms": 19.261
+    },
+    "tg_code_256_verify_step": {
+      "steps": 67,
+      "total_ms": 1514.15,
+      "ms_per_step": 22.599,
+      "tok_per_s": 168.41,
+      "mean_accepted": 3.806,
+      "draft_ms": 2.003,
+      "verify_ms": 19.592
+    },
+    "load_time_s": 3.985,
+    "vram_after_load_gib": 11.452,
+    "peak_vram_gib": 11.761,
+    "peak_vram_under_12gib": true
+  },
+  "previews": {
+    "prose_256": "<think>\nThe user wants a detailed explanation of modern GPU memory hierarchies, covering several specific topics:\n1. HBM bandwidth\n2. L2 cache persistence\n3. Shared memory bank conflicts\n4. Register file occupancy\n5. Warp scheduling\n6. Tensor Core throughput ceilings\n\nLet me organize this comprehensively, covering each topic in detail with technical specifics. I'll structure this as a layered expl",
+    "code_256": "<think>\nThe user wants a complete, well-documented Python module implementing an LRU cache with:\n1. TTL expiration\n2. Thread safety using RLock\n3. Hit/miss statistics\n4. Unit tests\n\nLet me think about the design:\n\n**LRU Cache with TTL:**\n- A cache that stores key-value pairs\n- Each entry has a TTL (time-to-live) - entries expire after a certain duration\n- LRU eviction: when"
+  }
+}
