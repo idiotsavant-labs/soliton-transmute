@@ -92,11 +92,23 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--dry-run-synthetic", action="store_true")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--skip-transmute", action="store_true")
+    p.add_argument(
+        "--prepack-imma",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Pre-pack eligible W4/W3/W2_E8 tensors in native tile16-IMMA layout on disk (default: True).",
+    )
     p.add_argument("--eval-out", type=pathlib.Path, default=DEFAULT_EVAL_OUT)
     return p.parse_args(argv)
 
 
-def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_free_disk_gb: float) -> dict[str, Any]:
+def _pack_12gb_bacodi(
+    hf_dir: pathlib.Path,
+    out_bacodi: pathlib.Path,
+    *,
+    min_free_disk_gb: float,
+    prepack_imma: bool = True,
+) -> dict[str, Any]:
     """Pack ultra-compact `.bacodi` (embed_tokens W8_SYM_PC, lm_head W4_SYM_G64, attn.w_qkvg W4_SYM_G64, zero-requant MLPs/GDN)."""
     free_gb = shutil.disk_usage(out_bacodi.parent).free / 1e9
     _tp(f'fase=pack_12gb tope=1200 detalle="Empaquetando .bacodi 12GB ultra-compacto (disco libre: {free_gb:.1f} GB)"')
@@ -114,6 +126,7 @@ def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_fre
 
     from codi_dev.quant import pack_w4_sym_from_q
     from codi_dev.soliton_exporter import (
+        FLAG_PREPACKED_IMMA_TILE16,
         FLAG_SOLITON_CORE,
         SolitonBacodiWriter,
         SolitonDtype,
@@ -121,10 +134,14 @@ def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_fre
         quantize_w8_sym_pc,
         _RawSection,
         dequant_vllm_w4_g64,
+        is_imma_tile16_eligible,
         pack_hadamard_reserved,
         repack_vllm_w2_e8_to_codi,
         repack_vllm_w3_lloyd_to_codi,
         repack_vllm_w4_to_codi,
+        repack_w2_e8_canonical_to_imma_tile16,
+        repack_w3_lloyd_canonical_to_imma_tile16,
+        repack_w4_canonical_to_imma_tile16,
     )
 
     t0 = time.monotonic()
@@ -253,9 +270,11 @@ def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_fre
         },
         "embed_dtype": "w8_sym_pc",
         "lm_head_dtype": "w4_sym_g64",
+        "prepacked_imma_tile16": bool(prepack_imma),
     }
 
-    writer = SolitonBacodiWriter(manifest=manifest, flags=FLAG_SOLITON_CORE)
+    writer_flags = FLAG_SOLITON_CORE | (FLAG_PREPACKED_IMMA_TILE16 if prepack_imma else 0)
+    writer = SolitonBacodiWriter(manifest=manifest, flags=writer_flags)
     dtype_counts: dict[str, int] = {}
 
     def _bump(dt: str) -> None:
@@ -280,6 +299,10 @@ def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_fre
 
     def add_w4_raw(name: str, packed_bytes: bytes, scales_f16: np.ndarray, shape: tuple[int, int]) -> None:
         sc = np.ascontiguousarray(scales_f16, dtype="<f2")
+        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W4_SYM_G64, shape):
+            pk_arr = np.frombuffer(packed_bytes, dtype=np.uint8).reshape(shape[0], shape[1] // 2)
+            pk_arr, sc = repack_w4_canonical_to_imma_tile16(pk_arr, sc)
+            packed_bytes = pk_arr.tobytes()
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(name, packed_bytes, shape, SolitonDtype.W4_SYM_G64, group_size=64, scale_name=f"{name}.scales")
         _bump("W4_SYM_G64")
@@ -294,6 +317,8 @@ def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_fre
         p = np.ascontiguousarray(packed_codi, dtype=np.uint8)
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(p.shape[0]), int(p.shape[1] * 8 // 3))
+        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W3_LLOYD_G64, shape):
+            p, sc = repack_w3_lloyd_canonical_to_imma_tile16(p, sc)
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name, p.tobytes(), shape, SolitonDtype.W3_LLOYD_G64, group_size=64,
@@ -308,6 +333,8 @@ def _pack_12gb_bacodi(hf_dir: pathlib.Path, out_bacodi: pathlib.Path, *, min_fre
         c = np.ascontiguousarray(codes_u16, dtype="<u2")
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(c.shape[0]), int(c.shape[1]) * 8)
+        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W2_E8_SVD32_G64, shape):
+            c, sc = repack_w2_e8_canonical_to_imma_tile16(c, sc)
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name, c.tobytes(), shape, SolitonDtype.W2_E8_SVD32_G64, group_size=64,
@@ -1214,7 +1241,12 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             if not args.dry_run_synthetic:
                 # Stage 3: Pack ultra-compact .bacodi
-                pack_res = _pack_12gb_bacodi(out_dir, args.bacodi_out, min_free_disk_gb=args.min_free_disk_gb)
+                pack_res = _pack_12gb_bacodi(
+                    out_dir,
+                    args.bacodi_out,
+                    min_free_disk_gb=args.min_free_disk_gb,
+                    prepack_imma=args.prepack_imma,
+                )
                 report["bacodi_pack"] = pack_res
 
                 # Stage 4: Super-KV eval on GPU 1

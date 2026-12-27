@@ -318,6 +318,7 @@ def repack_superkv_v2_bacodi(
     out_bacodi: pathlib.Path,
     *,
     min_free_disk_gb: float = 20.0,
+    prepack_imma: bool = True,
 ) -> dict[str, Any]:
     """Pack Super-KV v2 `.bacodi` (#2 PESQ-TransMLA Spectral-Tiered Absorbed + #6A SWA) on CPU."""
     if out_bacodi.resolve() == DEFAULT_V1_BACODI.resolve():
@@ -336,17 +337,22 @@ def repack_superkv_v2_bacodi(
 
     from codi_dev.quant import pack_w4_sym_from_q
     from codi_dev.soliton_exporter import (
+        FLAG_PREPACKED_IMMA_TILE16,
         FLAG_SOLITON_CORE,
         SolitonBacodiWriter,
         SolitonDtype,
         _RawSection,
         _pack_hadamard_section,
         dequant_vllm_w4_g64,
+        is_imma_tile16_eligible,
         pack_hadamard_reserved,
         quantize_w8_sym_pc,
         repack_vllm_w2_e8_to_codi,
         repack_vllm_w3_lloyd_to_codi,
         repack_vllm_w4_to_codi,
+        repack_w2_e8_canonical_to_imma_tile16,
+        repack_w3_lloyd_canonical_to_imma_tile16,
+        repack_w4_canonical_to_imma_tile16,
     )
 
     t0 = time.monotonic()
@@ -481,9 +487,11 @@ def repack_superkv_v2_bacodi(
         },
         "embed_dtype": "w8_sym_pc",
         "lm_head_dtype": "w4_sym_g64",
+        "prepacked_imma_tile16": bool(prepack_imma),
     }
 
-    writer = SolitonBacodiWriter(manifest=manifest, flags=FLAG_SOLITON_CORE)
+    writer_flags = FLAG_SOLITON_CORE | (FLAG_PREPACKED_IMMA_TILE16 if prepack_imma else 0)
+    writer = SolitonBacodiWriter(manifest=manifest, flags=writer_flags)
     dtype_counts: dict[str, int] = {}
 
     def _bump(dt: str) -> None:
@@ -508,6 +516,10 @@ def repack_superkv_v2_bacodi(
 
     def add_w4_raw(name: str, packed_bytes: bytes, scales_f16: np.ndarray, shape: tuple[int, int]) -> None:
         sc = np.ascontiguousarray(scales_f16, dtype="<f2")
+        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W4_SYM_G64, shape):
+            pk_arr = np.frombuffer(packed_bytes, dtype=np.uint8).reshape(shape[0], shape[1] // 2)
+            pk_arr, sc = repack_w4_canonical_to_imma_tile16(pk_arr, sc)
+            packed_bytes = pk_arr.tobytes()
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(name, packed_bytes, shape, SolitonDtype.W4_SYM_G64, group_size=64, scale_name=f"{name}.scales")
         _bump("W4_SYM_G64")
@@ -522,6 +534,8 @@ def repack_superkv_v2_bacodi(
         p = np.ascontiguousarray(packed_codi, dtype=np.uint8)
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(p.shape[0]), int(p.shape[1] * 8 // 3))
+        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W3_LLOYD_G64, shape):
+            p, sc = repack_w3_lloyd_canonical_to_imma_tile16(p, sc)
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name,
@@ -545,6 +559,8 @@ def repack_superkv_v2_bacodi(
         c = np.ascontiguousarray(codes_u16, dtype="<u2")
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(c.shape[0]), int(c.shape[1]) * 8)
+        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W2_E8_SVD32_G64, shape):
+            c, sc = repack_w2_e8_canonical_to_imma_tile16(c, sc)
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name,
@@ -715,12 +731,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     p.add_argument("--min-free-disk-gb", type=float, default=20.0)
     p.add_argument("--verify-only", action="store_true")
     p.add_argument("--skip-verify", action="store_true")
+    p.add_argument(
+        "--prepack-imma",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Pre-pack eligible W4/W3/W2_E8 tensors in native tile16-IMMA layout on disk (default: True).",
+    )
     args = p.parse_args(argv)
 
     summary: dict[str, Any] = {}
     if not args.verify_only:
         summary["repack"] = repack_superkv_v2_bacodi(
-            args.hf_dir, args.out_bacodi, min_free_disk_gb=args.min_free_disk_gb
+            args.hf_dir,
+            args.out_bacodi,
+            min_free_disk_gb=args.min_free_disk_gb,
+            prepack_imma=args.prepack_imma,
         )
     if not args.skip_verify:
         summary["cpu_verify"] = verify_layers_cpu(args.hf_dir, verify_layers=(3, 15), clip4=0.88)

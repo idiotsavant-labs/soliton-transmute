@@ -121,13 +121,19 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--gpu", type=int, default=1, help="Physical GPU index (default: 1; NEVER 0!).")
     p.add_argument("--min-free-disk-gb", type=float, default=35.0)
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--dry-run-synthetic", action="store_true", help="100% CPU synthetic 8-layer VL+MTP self-test.")
+    p.add_argument("--dry-run-synthetic", action="store_true", help="100%% CPU synthetic 8-layer VL+MTP self-test.")
     p.add_argument(
         "--resume",
         action="store_true",
         help="Resume interrupted transmutation from atomic per-layer checkpoints in <out-dir>/.resume_state.",
     )
     p.add_argument("--pack-bacodi", action="store_true", help="Pack .bacodi / .bacodi.mtp / .bacodi.vit after export.")
+    p.add_argument(
+        "--prepack-imma",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Pre-pack eligible W4/W3/W2_E8 tensors in native tile16-IMMA layout on disk (default: True).",
+    )
     p.add_argument("--bacodi-out", type=pathlib.Path, default=DEFAULT_BACODI_OUT)
     p.add_argument("--superkv-eval-out", type=pathlib.Path, default=DEFAULT_EVAL_OUT)
     p.add_argument(
@@ -1303,6 +1309,7 @@ def _pack_bacodi_artifacts(
     bacodi_out: pathlib.Path,
     *,
     min_free_disk_gb: float,
+    prepack_imma: bool = True,
 ) -> dict[str, Any]:
     """Read-only invocation of codi-engine exporters for `.bacodi`, `.bacodi.mtp`, `.bacodi.vit`."""
     free_gb = _disk_free_gb(bacodi_out)
@@ -1333,6 +1340,7 @@ def _pack_bacodi_artifacts(
         verify_zero_requant=True,
         export_mtp=True,
         embed_dtype="w8_sym_pc",
+        prepack_imma=prepack_imma,
         progress_cb=_cb,
     )
 
@@ -2617,7 +2625,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Stage 3: Pack .bacodi / .bacodi.mtp / .bacodi.vit (Optional)
             # ----------------------------------------------------------
             if args.pack_bacodi and not args.dry_run_synthetic:
-                pack_res = _pack_bacodi_artifacts(out_dir, args.bacodi_out, min_free_disk_gb=args.min_free_disk_gb)
+                pack_res = _pack_bacodi_artifacts(
+                    out_dir,
+                    args.bacodi_out,
+                    min_free_disk_gb=args.min_free_disk_gb,
+                    prepack_imma=args.prepack_imma,
+                )
                 report["bacodi_pack"] = pack_res
             elif not args.dry_run_synthetic and args.bacodi_out.is_file() and "bacodi_pack" not in report:
                 mtp_p = pathlib.Path(str(args.bacodi_out) + ".mtp")
