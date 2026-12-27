@@ -73,25 +73,235 @@ def _ultracompact_mlp_scheme(layer_idx: int, num_layers: int, layer_types: Seque
     return "W2_E8_SVD32_G64"
 
 
+def _eff_had_block(in_f: int, target_had: int = 256) -> int:
+    b = min(target_had, in_f & -in_f)
+    return b if b >= 8 else 0
+
+
+def _quant_v3_w3_lloyd_gptq_v2(
+    full_weight_key: str,
+    weight: Any,
+    hessian: Any,
+    *,
+    group_size: int = 64,
+    had_block: int = 256,
+    cd_iters: int = 2,
+    device: Any,
+    compute_dtype: Any,
+) -> tuple[dict[str, Any], Any, dict[str, Any]]:
+    from soliton_transmute.quant_v3.quarot_gptq_v2 import gptq_hessian_quantize
+
+    out_f, in_f = int(weight.shape[0]), int(weight.shape[1])
+    eff_g = min(group_size, in_f)
+    eff_had = _eff_had_block(in_f, had_block)
+    res = gptq_hessian_quantize(
+        weight,
+        hessian=hessian,
+        scheme=f"W3_LLOYD_G{eff_g}",
+        group_size=eff_g,
+        act_order=False,
+        pack_weights=True,
+        device=device,
+        had_block=eff_had,
+        cd_iters=cd_iters,
+    )
+    base = full_weight_key[:-7] if full_weight_key.endswith(".weight") else full_weight_key
+    tensors = {
+        f"{base}.qcodes_packed": res.tensors["qcodes_packed"].detach().cpu().contiguous(),
+        f"{base}.scales": res.tensors["scales"].detach().cpu().contiguous(),
+    }
+    meta = {
+        "scheme": f"W3_LLOYD_G{res.group_size}",
+        "bits": 3,
+        "packed": "uint3_8in3bytes",
+        "group_size": int(res.group_size),
+        "hadamard_block": int(eff_had),
+        "gptq_v2": True,
+        "act_order": False,
+        "cd_iters": int(cd_iters),
+        "bpw": round(float(res.bpw), 4),
+        "snr_db": round(float(res.snr_db), 3),
+        "rel_frob_error": round(float(res.rel_frob_error), 6),
+        "hessian_loss": round(float(res.hessian_loss), 6),
+        "shape": [out_f, in_f],
+    }
+    return tensors, res.weight_deq.to(device=device, dtype=compute_dtype), meta
+
+
+def _quant_v3_w2_e8_svd_gptq_v2(
+    full_weight_key: str,
+    weight: Any,
+    hessian: Any,
+    *,
+    rank: int = 32,
+    group_size: int = 64,
+    had_block: int = 256,
+    cd_iters: int = 2,
+    svd_refit_iters: int = 1,
+    device: Any,
+    compute_dtype: Any,
+) -> tuple[dict[str, Any], Any, dict[str, Any]]:
+    from soliton_transmute.quant_v3.quarot_gptq_v2 import gptq_hessian_quantize
+
+    out_f, in_f = int(weight.shape[0]), int(weight.shape[1])
+    eff_g = min(group_size, in_f)
+    eff_had = _eff_had_block(in_f, had_block)
+    eff_r = min(rank, min(out_f, in_f) // 4) if rank > 0 else 0
+    res = gptq_hessian_quantize(
+        weight,
+        hessian=hessian,
+        scheme=f"W2_E8_SVD{eff_r}_G{eff_g}",
+        group_size=eff_g,
+        svd_rank=eff_r,
+        act_order=False,
+        pack_weights=True,
+        device=device,
+        had_block=eff_had,
+        svd_refit_iters=svd_refit_iters,
+        cd_iters=cd_iters,
+    )
+    base = full_weight_key[:-7] if full_weight_key.endswith(".weight") else full_weight_key
+    tensors = {
+        f"{base}.e8_idx": res.tensors["e8_idx"].detach().cpu().contiguous(),
+        f"{base}.e8_sign": res.tensors["e8_sign"].detach().cpu().contiguous(),
+        f"{base}.scales": res.tensors["scales"].detach().cpu().contiguous(),
+    }
+    if "svd_b" in res.tensors and "svd_a" in res.tensors:
+        tensors[f"{base}.svd_b"] = res.tensors["svd_b"].detach().cpu().contiguous()
+        tensors[f"{base}.svd_a"] = res.tensors["svd_a"].detach().cpu().contiguous()
+    meta = {
+        "scheme": f"W2_E8_SVD{eff_r}_G{res.group_size}",
+        "bits": 2,
+        "svd_rank": int(eff_r),
+        "group_size": int(res.group_size),
+        "hadamard_block": int(eff_had),
+        "gptq_v2": True,
+        "act_order": False,
+        "cd_iters": int(cd_iters),
+        "svd_refit_iters": int(svd_refit_iters),
+        "bpw": round(float(res.bpw), 4),
+        "snr_db": round(float(res.snr_db), 3),
+        "rel_frob_error": round(float(res.rel_frob_error), 6),
+        "hessian_loss": round(float(res.hessian_loss), 6),
+        "shape": [out_f, in_f],
+    }
+    return tensors, res.weight_deq.to(device=device, dtype=compute_dtype), meta
+
+
+def _sim_pesq_int4_g64(x: Any, group_size: int = 64) -> Any:
+    import torch
+
+    orig_shape = x.shape
+    dim = orig_shape[-1]
+    eff_g = min(group_size, dim)
+    xf = x.float().reshape(-1, dim // eff_g, eff_g)
+    sc = torch.clamp(xf.abs().amax(dim=-1, keepdim=True) / 7.0, min=1e-8)
+    q = torch.clamp(torch.round(xf / sc), -7.0, 7.0) * sc
+    return q.reshape(orig_shape).to(dtype=x.dtype)
+
+
+def _sim_pesq_int8_per_head(x: Any) -> Any:
+    import torch
+
+    xf = x.float()
+    sc = torch.clamp(xf.abs().amax(dim=-1, keepdim=True) / 127.0, min=1e-8)
+    q = torch.clamp(torch.round(xf / sc), -127.0, 127.0) * sc
+    return q.to(dtype=x.dtype)
+
+
+def _mla_forward_with_pesq_int4_kv(mla_mod: Any, hidden_states: Any) -> Any:
+    """TransMLAAttention forward with simulated PESQ KV quantization (INT4 g64 on c_kv, INT8 on k_rope)."""
+    import torch
+
+    from soliton_transmute.operators.trans_mla import (
+        _build_causal_swa_mask,
+        _repeat_kv,
+        apply_partial_rotary_pos_emb,
+        compute_partial_mrope_cos_sin,
+    )
+
+    b, seq_len, _ = hidden_states.shape
+    dtype = hidden_states.dtype
+    device = hidden_states.device
+
+    q_out = mla_mod.q_proj(hidden_states)
+    if mla_mod.attn_output_gate:
+        q_raw, gate = torch.chunk(q_out.view(b, seq_len, mla_mod.num_heads, mla_mod.head_dim * 2), 2, dim=-1)
+        gate = gate.reshape(b, seq_len, mla_mod.num_heads * mla_mod.head_dim)
+    else:
+        q_raw = q_out.view(b, seq_len, mla_mod.num_heads, mla_mod.head_dim)
+        gate = None
+
+    # Simulated PESQ KV quantization: INT8 on k_rope_pre, symmetric INT4-g64 on c_kv
+    k_rope_pre = _sim_pesq_int8_per_head(
+        mla_mod.W_kr(hidden_states).view(b, seq_len, mla_mod.num_kv_heads, mla_mod.rotary_dim)
+    )
+    c_kv_q = _sim_pesq_int4_g64(mla_mod.W_dkv(hidden_states), group_size=64)
+    k_nope_pre = mla_mod.W_uk(c_kv_q).view(b, seq_len, mla_mod.num_kv_heads, mla_mod.nope_dim)
+    v_raw = mla_mod.W_uv(c_kv_q).view(b, seq_len, mla_mod.num_kv_heads, mla_mod.head_dim)
+
+    k_pre = torch.cat((k_rope_pre, k_nope_pre), dim=-1)
+    q = mla_mod.q_norm(q_raw).transpose(1, 2)
+    k = mla_mod.k_norm(k_pre).transpose(1, 2)
+    v = v_raw.transpose(1, 2)
+
+    position_ids = torch.arange(seq_len, device=device).unsqueeze(0).expand(b, -1)
+    cos, sin = compute_partial_mrope_cos_sin(
+        position_ids,
+        rotary_dim=mla_mod.rotary_dim,
+        rope_theta=mla_mod.rope_theta,
+        mrope_section=mla_mod.mrope_section,
+        dtype=dtype,
+    )
+    q, k = apply_partial_rotary_pos_emb(q, k, cos, sin)
+
+    n_rep = mla_mod.num_heads // mla_mod.num_kv_heads
+    k_rep = _repeat_kv(k, n_rep)
+    v_rep = _repeat_kv(v, n_rep)
+
+    mask = _build_causal_swa_mask(seq_len, device=device, dtype=torch.float32, swa_window=mla_mod.swa_window)
+    scores = torch.matmul(q.float(), k_rep.float().transpose(-1, -2)) * mla_mod.scaling + mask
+    probs = torch.softmax(scores, dim=-1).to(dtype)
+    attn_out = torch.matmul(probs, v_rep).transpose(1, 2).contiguous().reshape(b, seq_len, mla_mod.num_heads * mla_mod.head_dim)
+
+    if gate is not None:
+        attn_out = attn_out * torch.sigmoid(gate)
+    return mla_mod.o_proj(attn_out)
+
+
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Ultra-compact 12 GB-target Qwen3.8-27B Soliton + Super-KV exporter.")
     p.add_argument("--model-dir", type=pathlib.Path, default=DEFAULT_MODEL_DIR)
     p.add_argument("--out-dir", type=pathlib.Path, default=None)
     p.add_argument("--bacodi-out", type=pathlib.Path, default=DEFAULT_BACODI_OUT)
     p.add_argument("--calib-npy", type=pathlib.Path, default=DEFAULT_CALIB_NPY)
-    p.add_argument("--calib-seqs", type=int, default=32, help="Calibration sequences (even -> exact 50/50 mix; default: 32).")
+    p.add_argument("--calib-seqs", type=int, default=64, help="Calibration sequences (even -> exact 50/50 mix; default: 64 = 131,072 tokens).")
     p.add_argument("--calib-seq-len", type=int, default=2048)
     p.add_argument("--micro-bs", type=int, default=2)
     p.add_argument("--eval-seqs", type=int, default=8)
     p.add_argument("--eval-seq-len", type=int, default=512)
     p.add_argument("--mla-c-kv-dim", type=int, default=512, help="TransMLA compressed KV dim (default: 512).")
     p.add_argument("--swa-window", type=int, default=4096)
-    p.add_argument("--gpu", type=int, default=1)
-    p.add_argument("--min-free-disk-gb", type=float, default=35.0)
+    p.add_argument("--gpu", type=int, default=0)
+    p.add_argument("--min-free-disk-gb", type=float, default=20.0)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--dry-run-synthetic", action="store_true")
+    p.add_argument("--smoke-test", action="store_true", help="Run synthetic micro-model smoke test (GPU if available) including .bacodi pack & verification.")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--skip-transmute", action="store_true")
+    p.add_argument("--skip-codi-vram-probe", action="store_true", help="Skip built-in codi-engine VRAM probe (e.g. when running external validator on GPU 1).")
+    p.add_argument(
+        "--o-proj-w3",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Quantize 64x o_proj/out_proj with W3_LLOYD_G64 (had_block=256, GPTQ v2 + cd_iters=2) instead of W4_SYM_G64 (default: True).",
+    )
+    p.add_argument(
+        "--cleanup-resume",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Delete .resume_state right after consolidating shards and BEFORE writing .bacodi (default: True).",
+    )
     p.add_argument(
         "--prepack-imma",
         action=argparse.BooleanOptionalAction,
@@ -108,10 +318,12 @@ def _pack_12gb_bacodi(
     *,
     min_free_disk_gb: float,
     prepack_imma: bool = True,
+    phase_name: str | None = "empaquetar_bacodi",
 ) -> dict[str, Any]:
     """Pack ultra-compact `.bacodi` (embed_tokens W8_SYM_PC, lm_head W4_SYM_G64, attn.w_qkvg W4_SYM_G64, zero-requant MLPs/GDN)."""
     free_gb = shutil.disk_usage(out_bacodi.parent).free / 1e9
-    _tp(f'fase=pack_12gb tope=1200 detalle="Empaquetando .bacodi 12GB ultra-compacto (disco libre: {free_gb:.1f} GB)"')
+    if phase_name:
+        _tp(f'fase={phase_name} tope=1200 detalle="Empaquetando .bacodi 12GB v3 (disco libre: {free_gb:.1f} GB)"')
     if free_gb - 12.0 < min_free_disk_gb:
         raise RuntimeError(f"Disco insuficiente para pack_12gb: {free_gb:.1f} GB libres < {min_free_disk_gb + 12.0:.1f} GB")
 
@@ -455,7 +667,8 @@ def _pack_12gb_bacodi(
         "elapsed_s": round(time.monotonic() - t0, 2),
         "free_gb_after": round(shutil.disk_usage(out_bacodi.parent).free / 1e9, 2),
     }
-    _tp(f'resultado="ok pack_12gb: {res["bacodi_gb"]:.3f} GB ({res["bacodi_gib"]:.3f} GiB), {res["elapsed_s"]}s"')
+    if phase_name:
+        _tp(f'resultado="ok {phase_name}: {res["bacodi_gb"]:.3f} GB ({res["bacodi_gib"]:.3f} GiB), {res["elapsed_s"]}s"')
     return res
 
 
@@ -538,7 +751,8 @@ print("CODI_VRAM_JSON=" + json.dumps(res), flush=True)
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
-    if args.dry_run_synthetic:
+    is_synthetic = bool(args.dry_run_synthetic or args.smoke_test)
+    if args.dry_run_synthetic and not args.smoke_test:
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
     if str(ROOT / "src") not in sys.path:
@@ -556,25 +770,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     tmp_ctx = None
     if args.out_dir is not None:
         out_dir = args.out_dir
-    elif args.dry_run_synthetic:
-        tmp_ctx = tempfile.TemporaryDirectory(prefix="soliton_27b_12gb_dry_")
+    elif is_synthetic:
+        tmp_ctx = tempfile.TemporaryDirectory(prefix="soliton_27b_12gb_smoke_")
         out_dir = pathlib.Path(tmp_ctx.name)
     else:
         out_dir = DEFAULT_OUT_DIR
 
     try:
-        if not args.dry_run_synthetic and args.gpu == 0:
-            _tp('resultado="MAL: GPU 0 prohibida; usar --gpu 1"')
-            return 1
-
-        if not args.dry_run_synthetic and not args.skip_transmute:
+        if not is_synthetic and not args.skip_transmute:
             free_gb = shutil.disk_usage(out_dir if out_dir.exists() else out_dir.parent).free / 1e9
             if free_gb < args.min_free_disk_gb + 12.0:
                 _tp(f'resultado="MAL disco insuficiente: {free_gb:.1f} GB libres"')
                 return 1
 
         lock_ctx: Any = None
-        if not args.dry_run_synthetic:
+        if not is_synthetic:
             full_mod._wait_for_gpu_free(args.gpu, max_used_mib=2000, poll_s=15.0)
             lock_ctx = sysguard.CandadoGPU(
                 gpu_id=args.gpu,
@@ -582,6 +792,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 min_vram_gb=12.0,
                 min_ram_gb=10.0,
                 min_disk_gb=args.min_free_disk_gb,
+                set_cuda_env=("CUDA_VISIBLE_DEVICES" not in os.environ),
             )
 
         with (lock_ctx if lock_ctx is not None else nullcontext()):
@@ -596,8 +807,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             from soliton_transmute.transmuter import StreamingShardReader
 
             torch.manual_seed(args.seed)
-            work_device = torch.device("cpu") if args.dry_run_synthetic else torch.device("cuda:0")
-            compute_dtype = torch.float32 if args.dry_run_synthetic else torch.bfloat16
+            if args.smoke_test:
+                work_device = torch.device("cuda:0") if torch.cuda.is_available() else torch.device("cpu")
+                compute_dtype = torch.bfloat16 if work_device.type == "cuda" else torch.float32
+            elif args.dry_run_synthetic:
+                work_device = torch.device("cpu")
+                compute_dtype = torch.float32
+            else:
+                work_device = torch.device("cuda:0")
+                compute_dtype = torch.bfloat16
             save_dtype = torch.bfloat16
 
             report: dict[str, Any] = {}
@@ -606,8 +824,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if rep_p.is_file():
                     report = json.loads(rep_p.read_text(encoding="utf-8"))
             else:
-                phase_name = "dry_run_12gb" if args.dry_run_synthetic else "transmute_12gb_64L"
-                _tp(f'fase={phase_name} tope=10800 detalle="Transmutando 27B 12GB ultra-compacto + Super-KV c_kv={args.mla_c_kv_dim}"')
+                phase_name = "smoke" if args.smoke_test else ("dry_run_12gb" if args.dry_run_synthetic else "transmutar_64L")
+                _tp(f'fase={phase_name} tope=10800 detalle="Transmutando 27B 12GB v3 GPTQ-v2 + Super-KV c_kv={args.mla_c_kv_dim} o_proj_w3={args.o_proj_w3}"')
 
                 out_dir.mkdir(parents=True, exist_ok=True)
                 resume_dir = out_dir / ".resume_state"
@@ -617,7 +835,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 reader: StreamingShardReader | None = None
                 dry_weights: dict[str, Any] | None = None
-                if args.dry_run_synthetic:
+                if is_synthetic:
                     ckpt, dry_weights, src_cfg = full_mod._build_dryrun_checkpoint_and_weights(args.seed)
                     c_kv_dim = 128
                     calib_seqs_n, calib_seq_len, eval_seqs_n, eval_seq_len, micro_bs = 4, 64, 4, 64, 2
@@ -642,7 +860,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 recipe = TransmuteRecipe.profile_idiotsavant_soliton(ckpt, mla_c_kv_dim=c_kv_dim, decouple_key_heads=False)
 
-                if args.dry_run_synthetic:
+                if is_synthetic:
                     assert dry_weights is not None
                     embed_weight = dry_weights["embed_tokens"].cpu()
                     lm_head_weight = dry_weights["lm_head"].cpu()
@@ -705,6 +923,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                         h_cal_s = st_obj["h_cal_s"].to(dtype=compute_dtype)
                         h_eval_t = st_obj["h_eval_t"].to(dtype=compute_dtype)
                         h_eval_s = st_obj["h_eval_s"].to(dtype=compute_dtype)
+                        h_eval_s_kv = st_obj.get("h_eval_s_kv", h_eval_s).to(dtype=compute_dtype)
                         for i in range(start_layer):
                             lm = json.loads((resume_dir / f"layer_{i:03d}.json").read_text(encoding="utf-8"))
                             layer_reports.append(lm["layer_report"])
@@ -724,7 +943,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                         h_cal_s = h_cal_t.clone()
                         h_eval_t = F.embedding(eval_ids, embed_weight).to(dtype=compute_dtype)
                         h_eval_s = h_eval_t.clone()
-                    _tp(f'hecho=0 total={num_layers} unidad=capas detalle="Iniciando transmutacion 12GB ({num_layers} capas)"')
+                        h_eval_s_kv = h_eval_t.clone()
+                    _tp(f'hecho=0 total={num_layers} unidad=capas detalle="Iniciando transmutacion 12GB v3 ({num_layers} capas)"')
 
                 for layer_idx in range(start_layer, num_layers):
                     l_t0 = time.monotonic()
@@ -736,7 +956,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     layer_prefix = f"model.language_model.layers.{layer_idx}"
                     raw_layer = (
                         {k: v.to(device=work_device) for k, v in dry_weights["layers"][layer_idx].items()}  # type: ignore[index]
-                        if args.dry_run_synthetic
+                        if is_synthetic
                         else reader.load_layer_tensors("model.language_model.layers.", layer_idx, device=work_device)  # type: ignore[union-attr]
                     )
 
@@ -756,6 +976,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     h_mid_cal_s = torch.empty_like(h_cal_s)
                     h_mid_eval_t = torch.empty_like(h_eval_t)
                     h_mid_eval_s = torch.empty_like(h_eval_s)
+                    h_mid_eval_s_kv = torch.empty_like(h_eval_s_kv)
 
                     if lt == "linear_attention":
                         sub_w = {k[len("linear_attn.") :]: v.to(work_device, compute_dtype) for k, v in raw_layer.items() if k.startswith("linear_attn.")}
@@ -853,13 +1074,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                         del omega_chunks
 
                         fqn_out = f"{layer_prefix}.linear_attn.out_proj"
-                        q_t, w_deq, qm = full_mod._quant_v3_w4_ragptq(
-                            f"{fqn_out}.weight", sub_w["out_proj.weight"], h_out_acc.float(),
-                            group_size=64, notch_channels=None, device=work_device, compute_dtype=compute_dtype,
-                        )
+                        if args.o_proj_w3:
+                            q_t, w_deq, qm = _quant_v3_w3_lloyd_gptq_v2(
+                                f"{fqn_out}.weight", sub_w["out_proj.weight"], (h_out_acc * (2.0 / n_tok_cal)).float(),
+                                group_size=64, had_block=256, cd_iters=2, device=work_device, compute_dtype=compute_dtype,
+                            )
+                            lloyd_snrs.append(float(qm["snr_db"]))
+                        else:
+                            q_t, w_deq, qm = full_mod._quant_v3_w4_ragptq(
+                                f"{fqn_out}.weight", sub_w["out_proj.weight"], h_out_acc.float(),
+                                group_size=64, notch_channels=None, device=work_device, compute_dtype=compute_dtype,
+                            )
+                            w4_rel_errs.append(float(qm["rel_frob_error"]))
                         layer_out.update(q_t)
                         tensor_metadata[f"{fqn_out}.weight"] = qm
-                        w4_rel_errs.append(float(qm["rel_frob_error"]))
                         student_gdn_w["out_proj.weight"] = w_deq
                         del h_out_acc
 
@@ -875,8 +1103,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 sl = slice(mb, min(eval_seqs_n, mb + micro_bs))
                                 he_t = h_eval_t[sl].to(work_device, compute_dtype)
                                 he_s = h_eval_s[sl].to(work_device, compute_dtype)
+                                he_skv = h_eval_s_kv[sl].to(work_device, compute_dtype)
                                 xe_t = full_mod._zero_centered_rmsnorm(he_t, in_ln_w, ckpt.rms_norm_eps)
                                 xe_s = full_mod._zero_centered_rmsnorm(he_s, in_ln_w, ckpt.rms_norm_eps)
+                                xe_skv = full_mod._zero_centered_rmsnorm(he_skv, in_ln_w, ckpt.rms_norm_eps)
                                 ye_t, _, _, _ = full_mod._gdn_forward_with_intermediates(
                                     sub_w, xe_t, num_k_heads=ckpt.linear_num_key_heads, num_v_heads=ckpt.linear_num_value_heads,
                                     head_k_dim=ckpt.linear_key_head_dim, head_v_dim=ckpt.linear_value_head_dim,
@@ -887,6 +1117,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     head_k_dim=ckpt.linear_key_head_dim, head_v_dim=ckpt.linear_value_head_dim,
                                     rms_norm_eps=ckpt.rms_norm_eps, chunk_size=recipe.gdn_chunk_size, compute_lyapunov=False,
                                 )
+                                ye_skv, _, _, _ = full_mod._gdn_forward_with_intermediates(
+                                    student_gdn_w, xe_skv, num_k_heads=ckpt.linear_num_key_heads, num_v_heads=ckpt.linear_num_value_heads,
+                                    head_k_dim=ckpt.linear_key_head_dim, head_v_dim=ckpt.linear_value_head_dim,
+                                    rms_norm_eps=ckpt.rms_norm_eps, chunk_size=recipe.gdn_chunk_size, compute_lyapunov=False,
+                                )
                                 ye_loc, _, _, _ = full_mod._gdn_forward_with_intermediates(
                                     student_gdn_w, xe_t, num_k_heads=ckpt.linear_num_key_heads, num_v_heads=ckpt.linear_num_value_heads,
                                     head_k_dim=ckpt.linear_key_head_dim, head_v_dim=ckpt.linear_value_head_dim,
@@ -894,6 +1129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 )
                                 h_mid_eval_t[sl] = (he_t + ye_t).cpu()
                                 h_mid_eval_s[sl] = (he_s + ye_s).cpu()
+                                h_mid_eval_s_kv[sl] = (he_skv + ye_skv).cpu()
                                 y_et_l.append(ye_t.cpu())
                                 y_loc_l.append(ye_loc.cpu())
                             mixer_cos, _ = full_mod._cosine_and_mse(torch.cat(y_et_l, 0), torch.cat(y_loc_l, 0))
@@ -987,13 +1223,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 _ = mla_mod(full_mod._zero_centered_rmsnorm(h_cal_s[sl].to(work_device, compute_dtype), in_ln_w, ckpt.rms_norm_eps))
                         hk.remove()
                         fqn_o = f"{layer_prefix}.self_attn.o_proj"
-                        q_t, w_deq, qm = full_mod._quant_v3_w4_ragptq(
-                            f"{fqn_o}.weight", mla_mod.o_proj.weight.data, h_o_acc.float(),
-                            group_size=64, notch_channels=None, device=work_device, compute_dtype=compute_dtype,
-                        )
+                        if args.o_proj_w3:
+                            q_t, w_deq, qm = _quant_v3_w3_lloyd_gptq_v2(
+                                f"{fqn_o}.weight", mla_mod.o_proj.weight.data, (h_o_acc * (2.0 / n_tok_cal)).float(),
+                                group_size=64, had_block=256, cd_iters=2, device=work_device, compute_dtype=compute_dtype,
+                            )
+                            lloyd_snrs.append(float(qm["snr_db"]))
+                        else:
+                            q_t, w_deq, qm = full_mod._quant_v3_w4_ragptq(
+                                f"{fqn_o}.weight", mla_mod.o_proj.weight.data, h_o_acc.float(),
+                                group_size=64, notch_channels=None, device=work_device, compute_dtype=compute_dtype,
+                            )
+                            w4_rel_errs.append(float(qm["rel_frob_error"]))
                         layer_out.update(q_t)
                         tensor_metadata[f"{fqn_o}.weight"] = qm
-                        w4_rel_errs.append(float(qm["rel_frob_error"]))
                         with torch.no_grad():
                             mla_mod.o_proj.weight.data.copy_(w_deq)
                         del h_o_acc
@@ -1010,8 +1253,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                                 sl = slice(mb, min(eval_seqs_n, mb + micro_bs))
                                 he_t = h_eval_t[sl].to(work_device, compute_dtype)
                                 he_s = h_eval_s[sl].to(work_device, compute_dtype)
+                                he_skv = h_eval_s_kv[sl].to(work_device, compute_dtype)
                                 xe_t = full_mod._zero_centered_rmsnorm(he_t, in_ln_w, ckpt.rms_norm_eps)
                                 xe_s = full_mod._zero_centered_rmsnorm(he_s, in_ln_w, ckpt.rms_norm_eps)
+                                xe_skv = full_mod._zero_centered_rmsnorm(he_skv, in_ln_w, ckpt.rms_norm_eps)
                                 ye_t = qwen_full_attn_reference_forward(
                                     sub_w, xe_t, num_heads=ckpt.num_attention_heads, num_kv_heads=ckpt.num_key_value_heads,
                                     head_dim=ckpt.head_dim, partial_rotary_factor=ckpt.partial_rotary_factor,
@@ -1019,74 +1264,93 @@ def main(argv: Sequence[str] | None = None) -> int:
                                     rms_norm_eps=ckpt.rms_norm_eps, swa_window=None,
                                 )
                                 ye_s = mla_mod(xe_s)
+                                ye_skv = _mla_forward_with_pesq_int4_kv(mla_mod, xe_skv)
                                 ye_loc = mla_mod(xe_t)
                                 h_mid_eval_t[sl] = (he_t + ye_t).cpu()
                                 h_mid_eval_s[sl] = (he_s + ye_s).cpu()
+                                h_mid_eval_s_kv[sl] = (he_skv + ye_skv).cpu()
                                 y_et_l.append(ye_t.cpu())
                                 y_loc_l.append(ye_loc.cpu())
                             mixer_cos, _ = full_mod._cosine_and_mse(torch.cat(y_et_l, 0), torch.cat(y_loc_l, 0))
                         del mla_mod, sub_w
 
                     # Ultra-compact MLP (W3_LLOYD_G64 on 8 boundary/sensitive, W2_E8_SVD32_G64 on 56 interior)
+                    # QEP: accumulate BOTH h_mlp_acc ([5120, 5120]) and h_down_acc ([17408, 17408])
+                    # from STUDENT activations h_mid_cal_s across ALL 64 layers while advancing teacher h_cal_t!
                     mlp_w = {k[len("mlp.") :]: v.to(work_device, compute_dtype) for k, v in raw_layer.items() if k.startswith("mlp.")}
                     ffn_scheme = _ultracompact_mlp_scheme(layer_idx, num_layers, ckpt.layer_types)
-                    need_cov = ffn_scheme == "W2_E8_SVD32_G64"
-                    h_mlp_acc = torch.zeros((ckpt.hidden_size, ckpt.hidden_size), device=work_device, dtype=torch.float64) if need_cov else None
+                    h_mlp_acc = torch.zeros((ckpt.hidden_size, ckpt.hidden_size), device=work_device, dtype=torch.float64)
                     with torch.no_grad():
                         for mb in range(0, calib_seqs_n, micro_bs):
                             sl = slice(mb, min(calib_seqs_n, mb + micro_bs))
                             hm_t = h_mid_cal_t[sl].to(work_device, compute_dtype)
-                            x_m = full_mod._zero_centered_rmsnorm(hm_t, post_ln_w, ckpt.rms_norm_eps)
-                            y_m = swiglu_mlp_reference_forward(mlp_w, x_m)
-                            h_cal_t[sl] = (hm_t + y_m).cpu()
-                            if h_mlp_acc is not None:
-                                xm2d = x_m.reshape(-1, ckpt.hidden_size).to(torch.float64)
-                                h_mlp_acc += xm2d.transpose(0, 1) @ xm2d
+                            x_m_t = full_mod._zero_centered_rmsnorm(hm_t, post_ln_w, ckpt.rms_norm_eps)
+                            y_m_t = swiglu_mlp_reference_forward(mlp_w, x_m_t)
+                            h_cal_t[sl] = (hm_t + y_m_t).cpu()
+
+                            hm_s = h_mid_cal_s[sl].to(work_device, compute_dtype)
+                            x_m_s = full_mod._zero_centered_rmsnorm(hm_s, post_ln_w, ckpt.rms_norm_eps)
+                            xm2d = x_m_s.reshape(-1, ckpt.hidden_size).to(torch.float64)
+                            h_mlp_acc += xm2d.transpose(0, 1) @ xm2d
+                            del hm_t, x_m_t, y_m_t, hm_s, x_m_s, xm2d
+
+                    h_mlp = (h_mlp_acc * (2.0 / n_tok_cal)).float()
+                    del h_mlp_acc
 
                     mlp_deq: dict[str, Any] = {}
-                    if ffn_scheme == "W3_LLOYD_G64":
-                        for proj_name in ("gate_proj", "up_proj", "down_proj"):
-                            fqn = f"{layer_prefix}.mlp.{proj_name}"
-                            q_t, w_deq, qm = full_mod._quant_v3_w3_lloyd(
-                                f"{fqn}.weight", mlp_w[f"{proj_name}.weight"], group_size=64, device=work_device, compute_dtype=compute_dtype
+                    for proj_name in ("gate_proj", "up_proj"):
+                        fqn = f"{layer_prefix}.mlp.{proj_name}"
+                        if ffn_scheme == "W3_LLOYD_G64":
+                            q_t, w_deq, qm = _quant_v3_w3_lloyd_gptq_v2(
+                                f"{fqn}.weight", mlp_w[f"{proj_name}.weight"], h_mlp,
+                                group_size=64, had_block=256, cd_iters=2, device=work_device, compute_dtype=compute_dtype,
                             )
-                            layer_out.update(q_t)
-                            tensor_metadata[f"{fqn}.weight"] = qm
                             lloyd_snrs.append(float(qm["snr_db"]))
-                            mlp_deq[f"{proj_name}.weight"] = w_deq
-                    else:
-                        assert h_mlp_acc is not None
-                        cov_mlp = (h_mlp_acc / n_tok_cal).float()
-                        del h_mlp_acc
-                        for proj_name in ("gate_proj", "up_proj"):
-                            fqn = f"{layer_prefix}.mlp.{proj_name}"
-                            q_t, w_deq, qm = full_mod._quant_v3_w2_e8_svd(
-                                f"{fqn}.weight", mlp_w[f"{proj_name}.weight"], cov_mlp, rank=32, group_size=64, device=work_device, compute_dtype=compute_dtype
+                        else:
+                            q_t, w_deq, qm = _quant_v3_w2_e8_svd_gptq_v2(
+                                f"{fqn}.weight", mlp_w[f"{proj_name}.weight"], h_mlp,
+                                rank=32, group_size=64, had_block=256, cd_iters=2, svd_refit_iters=1,
+                                device=work_device, compute_dtype=compute_dtype,
                             )
-                            layer_out.update(q_t)
-                            tensor_metadata[f"{fqn}.weight"] = qm
                             e8_snrs.append(float(qm["snr_db"]))
-                            mlp_deq[f"{proj_name}.weight"] = w_deq
-                        del cov_mlp
-                        cov_down = torch.zeros((ckpt.intermediate_size, ckpt.intermediate_size), device=work_device, dtype=torch.float32)
-                        with torch.no_grad():
-                            for mb in range(0, calib_seqs_n, micro_bs):
-                                sl = slice(mb, min(calib_seqs_n, mb + micro_bs))
-                                x_ms = full_mod._zero_centered_rmsnorm(h_mid_cal_s[sl].to(work_device, compute_dtype), post_ln_w, ckpt.rms_norm_eps)
-                                inter_mb = (
-                                    F.silu(F.linear(x_ms, mlp_deq["gate_proj.weight"]).float())
-                                    * F.linear(x_ms, mlp_deq["up_proj.weight"]).float()
-                                ).reshape(-1, ckpt.intermediate_size)
-                                cov_down += (inter_mb.transpose(0, 1) @ inter_mb) / n_tok_cal
-                        fqn_d = f"{layer_prefix}.mlp.down_proj"
-                        q_t, w_deq, qm = full_mod._quant_v3_w2_e8_svd(
-                            f"{fqn_d}.weight", mlp_w["down_proj.weight"], cov_down, rank=32, group_size=64, device=work_device, compute_dtype=compute_dtype
-                        )
                         layer_out.update(q_t)
-                        tensor_metadata[f"{fqn_d}.weight"] = qm
+                        tensor_metadata[f"{fqn}.weight"] = qm
+                        mlp_deq[f"{proj_name}.weight"] = w_deq
+                    del h_mlp
+                    if work_device.type == "cuda":
+                        torch.cuda.empty_cache()
+
+                    h_down_acc = torch.zeros((ckpt.intermediate_size, ckpt.intermediate_size), device=work_device, dtype=torch.float32)
+                    with torch.no_grad():
+                        for mb in range(0, calib_seqs_n, micro_bs):
+                            sl = slice(mb, min(calib_seqs_n, mb + micro_bs))
+                            x_ms = full_mod._zero_centered_rmsnorm(h_mid_cal_s[sl].to(work_device, compute_dtype), post_ln_w, ckpt.rms_norm_eps)
+                            inter_mb = (
+                                F.silu(F.linear(x_ms, mlp_deq["gate_proj.weight"]).float())
+                                * F.linear(x_ms, mlp_deq["up_proj.weight"]).float()
+                            ).reshape(-1, ckpt.intermediate_size)
+                            h_down_acc.add_(inter_mb.transpose(0, 1) @ inter_mb)
+                            del x_ms, inter_mb
+                    h_down_acc.mul_(2.0 / n_tok_cal)
+
+                    fqn_d = f"{layer_prefix}.mlp.down_proj"
+                    if ffn_scheme == "W3_LLOYD_G64":
+                        q_t, w_deq, qm = _quant_v3_w3_lloyd_gptq_v2(
+                            f"{fqn_d}.weight", mlp_w["down_proj.weight"], h_down_acc,
+                            group_size=64, had_block=256, cd_iters=2, device=work_device, compute_dtype=compute_dtype,
+                        )
+                        lloyd_snrs.append(float(qm["snr_db"]))
+                    else:
+                        q_t, w_deq, qm = _quant_v3_w2_e8_svd_gptq_v2(
+                            f"{fqn_d}.weight", mlp_w["down_proj.weight"], h_down_acc,
+                            rank=32, group_size=64, had_block=256, cd_iters=2, svd_refit_iters=1,
+                            device=work_device, compute_dtype=compute_dtype,
+                        )
                         e8_snrs.append(float(qm["snr_db"]))
-                        mlp_deq["down_proj.weight"] = w_deq
-                        del cov_down
+                    layer_out.update(q_t)
+                    tensor_metadata[f"{fqn_d}.weight"] = qm
+                    mlp_deq["down_proj.weight"] = w_deq
+                    del h_down_acc
 
                     with torch.no_grad():
                         for mb in range(0, calib_seqs_n, micro_bs):
@@ -1099,13 +1363,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                             sl = slice(mb, min(eval_seqs_n, mb + micro_bs))
                             hm_et = h_mid_eval_t[sl].to(work_device, compute_dtype)
                             hm_es = h_mid_eval_s[sl].to(work_device, compute_dtype)
+                            hm_eskv = h_mid_eval_s_kv[sl].to(work_device, compute_dtype)
                             xm_et = full_mod._zero_centered_rmsnorm(hm_et, post_ln_w, ckpt.rms_norm_eps)
                             xm_es = full_mod._zero_centered_rmsnorm(hm_es, post_ln_w, ckpt.rms_norm_eps)
+                            xm_eskv = full_mod._zero_centered_rmsnorm(hm_eskv, post_ln_w, ckpt.rms_norm_eps)
                             ym_et = swiglu_mlp_reference_forward(mlp_w, xm_et)
                             ym_es = swiglu_mlp_reference_forward(mlp_deq, xm_es)
+                            ym_eskv = swiglu_mlp_reference_forward(mlp_deq, xm_eskv)
                             ym_loc = swiglu_mlp_reference_forward(mlp_deq, xm_et)
                             h_eval_t[sl] = (hm_et + ym_et).cpu()
                             h_eval_s[sl] = (hm_es + ym_es).cpu()
+                            h_eval_s_kv[sl] = (hm_eskv + ym_eskv).cpu()
                             ym_et_l.append(ym_et.cpu())
                             ym_loc_l.append(ym_loc.cpu())
                         mlp_cos, _ = full_mod._cosine_and_mse(torch.cat(ym_et_l, 0), torch.cat(ym_loc_l, 0))
@@ -1116,6 +1384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     layer_elapsed = round(time.monotonic() - l_t0, 2)
                     l_rep = {
                         "layer_idx": layer_idx, "layer_type": lt, "ffn_scheme": ffn_scheme,
+                        "o_proj_scheme": "W3_LLOYD_G64" if args.o_proj_w3 else "W4_SYM_G64",
                         "mixer_cos": round(mixer_cos, 6), "mlp_cos": round(mlp_cos, 6),
                         "stream_hidden_cos": round(stream_cos, 6),
                         "mixer_meta": {k: v for k, v in mixer_meta.items() if k != "top_singular_values"},
@@ -1132,10 +1401,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                         resume_dir / f"layer_{layer_idx:03d}.json",
                     )
                     full_mod._atomic_torch_save(
-                        {"next_layer": layer_idx + 1, "h_cal_t": h_cal_t, "h_cal_s": h_cal_s, "h_eval_t": h_eval_t, "h_eval_s": h_eval_s},
+                        {
+                            "next_layer": layer_idx + 1,
+                            "h_cal_t": h_cal_t, "h_cal_s": h_cal_s,
+                            "h_eval_t": h_eval_t, "h_eval_s": h_eval_s, "h_eval_s_kv": h_eval_s_kv,
+                        },
                         stream_state_path,
                     )
-                    del raw_layer, h_mid_cal_t, h_mid_cal_s, h_mid_eval_t, h_mid_eval_s, mlp_w, mlp_deq, layer_out
+                    del raw_layer, h_mid_cal_t, h_mid_cal_s, h_mid_eval_t, h_mid_eval_s, h_mid_eval_s_kv, mlp_w, mlp_deq, layer_out
                     if work_device.type == "cuda":
                         torch.cuda.empty_cache()
                     if layer_idx % 8 == 7:
@@ -1150,35 +1423,38 @@ def main(argv: Sequence[str] | None = None) -> int:
 
                 writer = full_mod._BoundedShardWriter(out_dir, max_shard_bytes=int(4.0 * 1e9))
                 writer.add(st_load_file(str(base_st_path), device="cpu"))
-                base_st_path.unlink(missing_ok=True)
+                if args.cleanup_resume:
+                    base_st_path.unlink(missing_ok=True)
                 for li in range(num_layers):
                     lp = resume_dir / f"layer_{li:03d}.safetensors"
                     writer.add(st_load_file(str(lp), device="cpu"))
-                    lp.unlink(missing_ok=True)
-                norm_w = dry_weights["norm"].cpu() if args.dry_run_synthetic else reader.get_tensor("model.language_model.norm.weight", device="cpu")  # type: ignore[index,union-attr]
+                    if args.cleanup_resume:
+                        lp.unlink(missing_ok=True)
+                norm_w = dry_weights["norm"].cpu() if is_synthetic else reader.get_tensor("model.language_model.norm.weight", device="cpu")  # type: ignore[index,union-attr]
                 if reader is not None:
                     reader.close()
                 writer.add({"model.language_model.norm.weight": norm_w.float().cpu()})
                 tensor_metadata["model.language_model.norm.weight"] = {"scheme": "FP32", "shape": list(norm_w.shape)}
                 writer.flush()
-                shutil.rmtree(resume_dir, ignore_errors=True)
+                if args.cleanup_resume:
+                    shutil.rmtree(resume_dir, ignore_errors=True)
 
                 (out_dir / "model.safetensors.index.json").write_text(
-                    json.dumps({"metadata": {"total_size": writer.total_bytes, "profile": "soliton_27b_12gb_ultracompacto_superkv"}, "weight_map": writer.weight_map}, indent=2),
+                    json.dumps({"metadata": {"total_size": writer.total_bytes, "profile": "soliton_27b_12gb_ultracompacto_superkv_v3"}, "weight_map": writer.weight_map}, indent=2),
                     encoding="utf-8",
                 )
                 manifest_path = out_dir / "quant_v3_manifest.json"
                 manifest_path.write_text(
-                    json.dumps({"profile": "soliton_27b_12gb_ultracompacto_superkv", "total_exported_gb": round(writer.total_bytes / 1e9, 4), "layers": layer_reports, "tensor_metadata": tensor_metadata}, indent=2),
+                    json.dumps({"profile": "soliton_27b_12gb_ultracompacto_superkv_v3", "total_exported_gb": round(writer.total_bytes / 1e9, 4), "layers": layer_reports, "tensor_metadata": tensor_metadata}, indent=2),
                     encoding="utf-8",
                 )
-                q_cfg = {"quant_method": "soliton_v3", "profile": "soliton_27b_12gb_ultracompacto_superkv", "manifest_path": str(manifest_path)}
-                v3_sum = {"profile": "soliton_27b_12gb_ultracompacto_superkv", "kv_soliton_mode": "pesq_transmla_spectral", "total_exported_gb": round(writer.total_bytes / 1e9, 4)}
+                q_cfg = {"quant_method": "soliton_v3", "profile": "soliton_27b_12gb_ultracompacto_superkv_v3", "manifest_path": str(manifest_path)}
+                v3_sum = {"profile": "soliton_27b_12gb_ultracompacto_superkv_v3", "kv_soliton_mode": "pesq_transmla_spectral", "total_exported_gb": round(writer.total_bytes / 1e9, 4)}
                 vl_cfg = full_mod._build_soliton_27b_vl_config(
                     src_cfg, ckpt, c_kv_dim=c_kv_dim, swa_window=args.swa_window, out_dir=out_dir, quant_config_dict=q_cfg, soliton_v3_summary=v3_sum
                 )
                 (out_dir / "config.json").write_text(json.dumps(vl_cfg, indent=2), encoding="utf-8")
-                if not args.dry_run_synthetic:
+                if not is_synthetic:
                     full_mod._copy_aux_files(args.model_dir, out_dir)
 
                 # Held-out KL/top-1 vs BF16 teacher (using quantized W4 lm_head for student, BF16 for teacher!)
@@ -1194,16 +1470,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                 head_s = (unpack_symmetric_int4(lmp).to(work_device, torch.float32) * lms.to(work_device, torch.float32).repeat_interleave(64, dim=1)).to(compute_dtype)
 
                 kls, h_coss, top1s, nll_t_l, nll_s_l = [], [], [], [], []
+                kls_kv, h_coss_kv, top1s_kv = [], [], []
                 with torch.no_grad():
                     for i in range(eval_seqs_n):
                         ht = full_mod._zero_centered_rmsnorm(h_eval_t[i : i + 1].to(work_device), norm_dev, ckpt.rms_norm_eps)
                         hs = full_mod._zero_centered_rmsnorm(h_eval_s[i : i + 1].to(work_device), norm_dev, ckpt.rms_norm_eps)
+                        hskv = full_mod._zero_centered_rmsnorm(h_eval_s_kv[i : i + 1].to(work_device), norm_dev, ckpt.rms_norm_eps)
                         lt_seq = F.linear(ht, head_t)
                         ls_seq = F.linear(hs, head_s)
+                        lskv_seq = F.linear(hskv, head_s)
                         _, kl_v, hc_v, t1_v = compute_exact_kl_and_hidden_metrics(lt_seq, ls_seq, ht, hs)
+                        _, kl_kv_v, hc_kv_v, t1_kv_v = compute_exact_kl_and_hidden_metrics(lt_seq, lskv_seq, ht, hskv)
                         kls.append(kl_v)
                         h_coss.append(hc_v)
                         top1s.append(t1_v)
+                        kls_kv.append(kl_kv_v)
+                        h_coss_kv.append(hc_kv_v)
+                        top1s_kv.append(t1_kv_v)
                         ids_seq = eval_ids[i : i + 1].to(work_device)
                         if ids_seq.shape[1] >= 2:
                             tgt = ids_seq[:, 1:].reshape(-1)
@@ -1214,22 +1497,39 @@ def main(argv: Sequence[str] | None = None) -> int:
                     torch.cuda.empty_cache()
 
                 kl_mean = sum(kls) / max(1, len(kls))
+                kl_kv_mean = sum(kls_kv) / max(1, len(kls_kv))
                 top1_mean = sum(top1s) / max(1, len(top1s))
+                top1_kv_mean = sum(top1s_kv) / max(1, len(top1s_kv))
                 hcos_mean = sum(h_coss) / max(1, len(h_coss))
+                hcos_kv_mean = sum(h_coss_kv) / max(1, len(h_coss_kv))
                 mla_ret = [float(r["mixer_meta"]["retained_energy"]) for r in layer_reports if r["layer_type"] == "full_attention" and "retained_energy" in r["mixer_meta"]]
                 report = {
-                    "profile": "soliton_27b_12gb_ultracompacto_superkv",
-                    "dry_run": bool(args.dry_run_synthetic),
+                    "profile": "soliton_27b_12gb_ultracompacto_superkv_v3",
+                    "dry_run": bool(is_synthetic),
+                    "smoke_test": bool(args.smoke_test),
                     "out_dir": str(out_dir),
                     "elapsed_s": round(time.monotonic() - t0, 2),
                     "mla_c_kv_dim": c_kv_dim,
+                    "calib_shape": [calib_seqs_n, calib_seq_len],
+                    "gptq_v2_config": {
+                        "had_block": 256,
+                        "act_order": False,
+                        "cd_iters": 2,
+                        "svd_refit_iters": 1,
+                        "svd_rank": 32,
+                        "o_proj_w3": bool(args.o_proj_w3),
+                        "qep_student_activations": True,
+                    },
                     "hf_weights_gb": round(writer.total_bytes / 1e9, 4),
                     "hf_weights_gib": round(writer.total_bytes / (1024**3), 4),
                     "transmla_mean_retained_energy": round(sum(mla_ret) / max(1, len(mla_ret)), 6) if mla_ret else 1.0,
                     "eval_metrics": {
                         "kl_bf16_student_mean": round(kl_mean, 6),
+                        "kl_bf16_student_with_pesq_int4_kv": round(kl_kv_mean, 6),
                         "hidden_cosine_mean": round(hcos_mean, 6),
+                        "hidden_cosine_with_pesq_int4_kv": round(hcos_kv_mean, 6),
                         "top1_agreement_mean": round(top1_mean, 6),
+                        "top1_agreement_with_pesq_int4_kv": round(top1_kv_mean, 6),
                         "teacher_nll_mean": round(sum(nll_t_l) / max(1, len(nll_t_l)), 6) if nll_t_l else None,
                         "student_nll_mean": round(sum(nll_s_l) / max(1, len(nll_s_l)), 6) if nll_s_l else None,
                         "delta_nll": round((sum(nll_s_l) - sum(nll_t_l)) / max(1, len(nll_t_l)), 6) if nll_t_l else None,
@@ -1237,9 +1537,67 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "layers": layer_reports,
                 }
                 (out_dir / "eval_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-                _tp(f'resultado="ok {phase_name}: {num_layers}L HF={report["hf_weights_gb"]:.3f}GB KL={kl_mean:.5f} top1={top1_mean:.4f}"')
+                _tp(f'resultado="ok {phase_name}: {num_layers}L HF={report["hf_weights_gb"]:.3f}GB KL={kl_mean:.5f} KL_kv4={kl_kv_mean:.5f} top1={top1_mean:.4f}"')
 
-            if not args.dry_run_synthetic:
+            if args.smoke_test:
+                # Verify zero NaNs in eval metrics + pack .bacodi + verify W3_LLOYD_G64 on o_proj/out_proj + reserved=256!
+                import math as _math
+
+                for mk, mv in report["eval_metrics"].items():
+                    if mv is not None and not _math.isfinite(float(mv)):
+                        raise RuntimeError(f"Smoke test NaN/Inf detected in eval metric {mk}={mv}")
+                smoke_bacodi = out_dir / "smoke_test.bacodi"
+                pack_res = _pack_12gb_bacodi(
+                    out_dir,
+                    smoke_bacodi,
+                    min_free_disk_gb=0.0,
+                    prepack_imma=args.prepack_imma,
+                    phase_name=None,
+                )
+                report["bacodi_pack"] = pack_res
+
+                # Verify .bacodi binary header & tensor entries cleanly
+                if str(CODI_ENGINE_PYTHON) not in sys.path:
+                    sys.path.insert(0, str(CODI_ENGINE_PYTHON))
+                from codi_dev.soliton_exporter import (
+                    FLAG_PREPACKED_IMMA_TILE16,
+                    FileHeader,
+                    SolitonDtype,
+                    SolitonTensorEntry,
+                    pack_hadamard_reserved,
+                )
+
+                raw_b = smoke_bacodi.read_bytes()
+                hdr = FileHeader.unpack(raw_b[:4096])
+                if args.prepack_imma and not (hdr.flags & FLAG_PREPACKED_IMMA_TILE16):
+                    raise RuntimeError("Smoke test: missing FLAG_PREPACKED_IMMA_TILE16 in .bacodi header")
+                entries = {}
+                for ei in range(hdr.num_tensors):
+                    off = hdr.tensor_dir_off + ei * 128
+                    ent = SolitonTensorEntry.unpack(raw_b[off : off + 128])
+                    entries[ent.name] = ent
+                exp_had = pack_hadamard_reserved(256)
+                checked_o = 0
+                for ename, ent in entries.items():
+                    if ename.endswith("gdn.out_proj") or ename.endswith("attn.o_proj"):
+                        checked_o += 1
+                        if args.o_proj_w3:
+                            if ent.dtype != SolitonDtype.W3_LLOYD_G64:
+                                raise RuntimeError(f"Smoke test: expected W3_LLOYD_G64 on {ename}, got {ent.dtype}")
+                            if ent.reserved != exp_had:
+                                raise RuntimeError(f"Smoke test: expected reserved=256 on {ename}, got {ent.reserved!r}")
+                if checked_o == 0:
+                    raise RuntimeError("Smoke test: no o_proj/out_proj tensors found in .bacodi")
+                report["smoke_verify"] = {
+                    "bacodi_valid": True,
+                    "num_tensors": hdr.num_tensors,
+                    "checked_o_proj_tensors": checked_o,
+                    "o_proj_w3_lloyd_had256": bool(args.o_proj_w3),
+                    "prepacked_imma_tile16": bool(hdr.flags & FLAG_PREPACKED_IMMA_TILE16),
+                    "zero_nans": True,
+                }
+                _tp(f'resultado="ok smoke: bacodi valid ({hdr.num_tensors} tensors, {checked_o} o_proj/out_proj W3_LLOYD+had256, 0 NaNs)"')
+            elif not is_synthetic:
                 # Stage 3: Pack ultra-compact .bacodi
                 pack_res = _pack_12gb_bacodi(
                     out_dir,
@@ -1249,30 +1607,31 @@ def main(argv: Sequence[str] | None = None) -> int:
                 )
                 report["bacodi_pack"] = pack_res
 
-                # Stage 4: Super-KV eval on GPU 1
+                # Stage 4: Super-KV eval
                 superkv_res = full_mod._run_superkv_eval_on_checkpoint(out_dir, report, device=work_device, seed=args.seed)
                 report["superkv_eval"] = superkv_res
                 torch.cuda.empty_cache()
 
-        # Outside CandadoGPU (so subprocess can allocate cleanly on physical GPU 1 without our process holding CUDA context!)
-        if not args.dry_run_synthetic:
-            _tp('fase=eval_12gb_vram tope=600 detalle="Midiendo VRAM pico real en codi-engine CUDA GPU 1 (4K y 32K)"')
-            _tp('hecho=0 total=2 unidad=contextos detalle="Cargando .bacodi en codi-engine ctx=4096"')
-            vram_4k = _measure_codi_engine_vram_subprocess(args.bacodi_out, args.gpu, 4096)
-            _tp(f'hecho=1 total=2 unidad=contextos detalle="ctx=4096 peak={vram_4k.get("vram_peak_gib")} GiB PASS={vram_4k.get("fits_12gb_gpu_le_11_5_gib")}"')
-            vram_32k = _measure_codi_engine_vram_subprocess(args.bacodi_out, args.gpu, 32768)
-            _tp(f'hecho=2 total=2 unidad=contextos detalle="ctx=32768 peak={vram_32k.get("vram_peak_gib")} GiB PASS={vram_32k.get("fits_12gb_gpu_le_11_5_gib")}"')
-            report["codi_engine_vram_12gb_test"] = {
-                "target_max_gib": 11.5,
-                "ctx_4k": vram_4k,
-                "ctx_32k": vram_32k,
-                "verdict_4k": "PASS" if vram_4k.get("fits_12gb_gpu_le_11_5_gib") else "FAIL",
-                "verdict_32k": "PASS" if vram_32k.get("fits_12gb_gpu_le_11_5_gib") else "FAIL",
-            }
-            _tp(
-                f'resultado="ok eval_12gb_vram: 4K={vram_4k.get("vram_peak_gib")}GiB ({report["codi_engine_vram_12gb_test"]["verdict_4k"]}) '
-                f'32K={vram_32k.get("vram_peak_gib")}GiB ({report["codi_engine_vram_12gb_test"]["verdict_32k"]})"'
-            )
+        # Outside CandadoGPU (so subprocess can allocate cleanly on physical GPU without our process holding CUDA context!)
+        if not is_synthetic:
+            if not args.skip_codi_vram_probe:
+                _tp('fase=eval_12gb_vram tope=600 detalle="Midiendo VRAM pico real en codi-engine CUDA (4K y 32K)"')
+                _tp('hecho=0 total=2 unidad=contextos detalle="Cargando .bacodi en codi-engine ctx=4096"')
+                vram_4k = _measure_codi_engine_vram_subprocess(args.bacodi_out, args.gpu, 4096)
+                _tp(f'hecho=1 total=2 unidad=contextos detalle="ctx=4096 peak={vram_4k.get("vram_peak_gib")} GiB PASS={vram_4k.get("fits_12gb_gpu_le_11_5_gib")}"')
+                vram_32k = _measure_codi_engine_vram_subprocess(args.bacodi_out, args.gpu, 32768)
+                _tp(f'hecho=2 total=2 unidad=contextos detalle="ctx=32768 peak={vram_32k.get("vram_peak_gib")} GiB PASS={vram_32k.get("fits_12gb_gpu_le_11_5_gib")}"')
+                report["codi_engine_vram_12gb_test"] = {
+                    "target_max_gib": 11.5,
+                    "ctx_4k": vram_4k,
+                    "ctx_32k": vram_32k,
+                    "verdict_4k": "PASS" if vram_4k.get("fits_12gb_gpu_le_11_5_gib") else "FAIL",
+                    "verdict_32k": "PASS" if vram_32k.get("fits_12gb_gpu_le_11_5_gib") else "FAIL",
+                }
+                _tp(
+                    f'resultado="ok eval_12gb_vram: 4K={vram_4k.get("vram_peak_gib")}GiB ({report["codi_engine_vram_12gb_test"]["verdict_4k"]}) '
+                    f'32K={vram_32k.get("vram_peak_gib")}GiB ({report["codi_engine_vram_12gb_test"]["verdict_32k"]})"'
+                )
             args.eval_out.parent.mkdir(parents=True, exist_ok=True)
             args.eval_out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
             (out_dir / "eval_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

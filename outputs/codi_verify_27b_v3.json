@@ -1,0 +1,153 @@
+{
+  "timestamp_utc": "2026-12-27T08:26:16.149172+00:00",
+  "model_path": "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi",
+  "dflash2_path": "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi.dflash2",
+  "device_physical_gpu": 1,
+  "low_vram": true,
+  "shortlist_vocab_default": 98304,
+  "parity": {
+    "m1_vs_m8_64": {
+      "n_tokens": 64,
+      "diffs": 1,
+      "bit_exact": false
+    },
+    "prose_256": {
+      "n_tokens": 256,
+      "ref_steps": 81,
+      "gpu_loop_steps": 81,
+      "gpu_loop_diffs": 0,
+      "bit_exact": true,
+      "verify_step": {
+        "steps": 81,
+        "total_ms": 2016.08,
+        "ms_per_step": 24.89,
+        "tok_per_s": 126.48,
+        "mean_accepted": 3.1481,
+        "draft_ms": 2.022,
+        "verify_ms": 21.706
+      },
+      "gpu_loop": {
+        "steps": 81,
+        "total_ms": 2017.94,
+        "ms_per_step": 24.913,
+        "tok_per_s": 126.37,
+        "mean_accepted": 3.1481
+      }
+    },
+    "code_256": {
+      "n_tokens": 256,
+      "ref_steps": 65,
+      "gpu_loop_steps": 65,
+      "gpu_loop_diffs": 0,
+      "bit_exact": true,
+      "verify_step": {
+        "steps": 65,
+        "total_ms": 1612.0,
+        "ms_per_step": 24.8,
+        "tok_per_s": 158.19,
+        "mean_accepted": 3.9231,
+        "draft_ms": 2.025,
+        "verify_ms": 21.789
+      },
+      "gpu_loop": {
+        "steps": 65,
+        "total_ms": 1617.32,
+        "ms_per_step": 24.882,
+        "tok_per_s": 157.67,
+        "mean_accepted": 3.9231
+      }
+    },
+    "multi_turn": {
+      "turn1_tokens": 64,
+      "turn2_tokens": 64,
+      "turn1_diffs": 0,
+      "turn2_diffs": 39,
+      "bit_exact": false
+    },
+    "shortlist_98304_vs_0": {
+      "prose_256_diffs": 0,
+      "code_256_diffs": 0,
+      "zero_output_loss": true
+    }
+  },
+  "niah_4k": {
+    "passed": 3,
+    "total": 3,
+    "details": [
+      {
+        "depth_name": "early_10pct",
+        "prompt_tokens": 3415,
+        "expected": "ZQ74-K91M-ALPHA",
+        "answer": "ZQ74-K91M-ALPHA\nsystem\nuser",
+        "passed": true,
+        "mean_accepted": 1.9167
+      },
+      {
+        "depth_name": "mid_50pct",
+        "prompt_tokens": 3414,
+        "expected": "VX58-R30P-OMEGA",
+        "answer": "VX58-R30P-OMEGA\nsystem\nuser",
+        "passed": true,
+        "mean_accepted": 2.0909
+      },
+      {
+        "depth_name": "late_90pct",
+        "prompt_tokens": 3415,
+        "expected": "JN82-T64W-DELTA",
+        "answer": "JN82-T64W-DELTA\nsystem\nuser",
+        "passed": true,
+        "mean_accepted": 2.0909
+      }
+    ]
+  },
+  "benchmarks": {
+    "ttft_ms": 103.71,
+    "pp_1k_ms": 787.9,
+    "pp_1k_tok_per_s": 1299.65,
+    "pp_4k_ms": 4082.87,
+    "pp_4k_tok_per_s": 1003.21,
+    "tg_prose_256": {
+      "steps": 81,
+      "total_ms": 2017.94,
+      "ms_per_step": 24.913,
+      "tok_per_s": 126.37,
+      "mean_accepted": 3.1481,
+      "draft_ms": 2.022,
+      "verify_ms": 21.706
+    },
+    "tg_code_256": {
+      "steps": 65,
+      "total_ms": 1617.32,
+      "ms_per_step": 24.882,
+      "tok_per_s": 157.67,
+      "mean_accepted": 3.9231,
+      "draft_ms": 2.025,
+      "verify_ms": 21.789
+    },
+    "tg_prose_256_verify_step": {
+      "steps": 81,
+      "total_ms": 2016.08,
+      "ms_per_step": 24.89,
+      "tok_per_s": 126.48,
+      "mean_accepted": 3.1481,
+      "draft_ms": 2.022,
+      "verify_ms": 21.706
+    },
+    "tg_code_256_verify_step": {
+      "steps": 65,
+      "total_ms": 1612.0,
+      "ms_per_step": 24.8,
+      "tok_per_s": 158.19,
+      "mean_accepted": 3.9231,
+      "draft_ms": 2.025,
+      "verify_ms": 21.789
+    },
+    "vram_after_load_gib": 11.444,
+    "peak_vram_gib": 11.786,
+    "peak_vram_under_12gib": true
+  },
+  "previews": {
+    "prose_256": "<think>\nThe user wants a detailed explanation of modern GPU memory hierarchies, covering several specific aspects. Let me organize this comprehensively, covering each topic in detail. I'll structure this as a technical explanation covering:\n\n1. HBM bandwidth\n2. L2 cache persistence\n3. Shared memory bank conflicts\n4. Register file occupancy\n5. Warp scheduling\n6. Tensor Core throughput ceilings\n\nLet",
+    "code_256": "<think>\nThe user wants a complete Python module implementing an LRU cache with:\n1. TTL (Time-To-Live) expiration\n2. Thread safety using RLock\n3. Hit/miss statistics\n4. Unit tests\n\nLet me design this carefully:\n\n- LRU cache: uses a dict (ordered) to track items, evicts the least recently used item when capacity is exceeded\n- TTL expiration: each item has a timestamp, and items expire after"
+  }
+}
