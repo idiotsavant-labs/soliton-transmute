@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-27T16:12:21.391848+00:00",
+  "timestamp_utc": "2026-12-27T16:41:11.147803+00:00",
   "codi_engine_commit": "3634a00",
   "model_path": "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi",
   "dflash2_path": "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi.dflash2",
@@ -9,81 +9,81 @@
   "bacodi_header": {
     "magic": "CODI",
     "version": 1,
-    "flags_hex": "0x1c0",
-    "num_tensors": 1141,
-    "total_file_bytes": 11033559040,
+    "flags_hex": "0x3c0",
+    "num_tensors": 1173,
+    "total_file_bytes": 11033051136,
     "prepacked_imma_tile16": true,
     "prepacked_w2e8_v5": true,
-    "prepacked_w4_p": false,
+    "prepacked_w4_p": true,
     "mla_c_kv_dim": 768,
-    "kv_transmla_absorbed": null,
+    "kv_transmla_absorbed": true,
     "soliton_pesq_enabled": null
   },
   "load": {
-    "model_load_s": 3.726,
-    "dflash2_load_s": 0.259,
-    "total_load_s": 3.985,
-    "vram_after_load_gib": 11.452,
-    "peak_vram_gib": 11.761,
+    "model_load_s": 3.544,
+    "dflash2_load_s": 0.308,
+    "total_load_s": 3.852,
+    "vram_after_load_gib": 11.417,
+    "peak_vram_gib": 11.696,
     "peak_vram_under_12gib": true
   },
   "parity": {
     "m1_vs_m8_64": {
       "n_tokens": 64,
-      "diffs": 0,
-      "bit_exact": true
+      "diffs": 63,
+      "bit_exact": false
     },
     "prose_256": {
       "n_tokens": 256,
-      "ref_steps": 78,
-      "gpu_loop_steps": 78,
+      "ref_steps": 86,
+      "gpu_loop_steps": 86,
       "gpu_loop_diffs": 0,
       "bit_exact": true,
       "verify_step": {
-        "steps": 78,
-        "total_ms": 1747.05,
-        "ms_per_step": 22.398,
-        "tok_per_s": 145.96,
-        "mean_accepted": 3.2692,
-        "draft_ms": 2.003,
-        "verify_ms": 19.261
+        "steps": 86,
+        "total_ms": 1981.64,
+        "ms_per_step": 23.042,
+        "tok_per_s": 128.68,
+        "mean_accepted": 2.9651,
+        "draft_ms": 1.994,
+        "verify_ms": 19.876
       },
       "gpu_loop": {
-        "steps": 78,
-        "total_ms": 1748.69,
-        "ms_per_step": 22.419,
-        "tok_per_s": 145.82,
-        "mean_accepted": 3.2692
+        "steps": 86,
+        "total_ms": 1982.16,
+        "ms_per_step": 23.048,
+        "tok_per_s": 128.65,
+        "mean_accepted": 2.9651
       }
     },
     "code_256": {
       "n_tokens": 256,
-      "ref_steps": 67,
-      "gpu_loop_steps": 67,
+      "ref_steps": 73,
+      "gpu_loop_steps": 73,
       "gpu_loop_diffs": 0,
       "bit_exact": true,
       "verify_step": {
-        "steps": 67,
-        "total_ms": 1514.15,
-        "ms_per_step": 22.599,
-        "tok_per_s": 168.41,
-        "mean_accepted": 3.806,
-        "draft_ms": 2.003,
-        "verify_ms": 19.592
+        "steps": 73,
+        "total_ms": 1689.11,
+        "ms_per_step": 23.138,
+        "tok_per_s": 150.97,
+        "mean_accepted": 3.4932,
+        "draft_ms": 1.999,
+        "verify_ms": 20.075
       },
       "gpu_loop": {
-        "steps": 67,
-        "total_ms": 1511.67,
-        "ms_per_step": 22.562,
-        "tok_per_s": 168.69,
-        "mean_accepted": 3.806
+        "steps": 73,
+        "total_ms": 1690.41,
+        "ms_per_step": 23.156,
+        "tok_per_s": 150.85,
+        "mean_accepted": 3.4932
       }
     },
     "multi_turn": {
       "turn1_tokens": 64,
       "turn2_tokens": 64,
       "turn1_diffs": 0,
-      "turn2_diffs": 59,
+      "turn2_diffs": 1,
       "bit_exact": false
     },
     "shortlist_98304_vs_0": {
@@ -103,78 +103,78 @@
         "depth_name": "early_10pct",
         "prompt_tokens": 3415,
         "expected": "ZQ74-K91M-ALPHA",
-        "answer": "ZQ74-K91M-ALPHA\nassistant\n\nuser",
+        "answer": "ZQ74-K91M-ALPHA\nuser\n\nassistant\n<think>",
         "passed": true,
-        "mean_accepted": 1.6429
+        "mean_accepted": 1.7692
       },
       {
         "depth_name": "mid_50pct",
         "prompt_tokens": 3414,
         "expected": "VX58-R30P-OMEGA",
-        "answer": "VX58-R30P-OMEGA\n\nuser",
+        "answer": "VX58-R30P-OMEGA\nuser\n\nassistant",
         "passed": true,
-        "mean_accepted": 1.9167
+        "mean_accepted": 2.0909
       },
       {
         "depth_name": "late_90pct",
         "prompt_tokens": 3415,
         "expected": "JN82-T64W-DELTA",
-        "answer": "JN82-T64W-DELTA\n\nuser",
+        "answer": "JN82-T64W-DELTA\nuser\n\nassistant\n<think>",
         "passed": true,
-        "mean_accepted": 2.0909
+        "mean_accepted": 1.9167
       }
     ]
   },
   "benchmarks": {
     "ttft_prompt_tokens": 63,
-    "ttft_ms": 70.27,
-    "pp_1k_ms": 760.42,
-    "pp_1k_tok_per_s": 1346.62,
-    "pp_4k_ms": 4002.63,
-    "pp_4k_tok_per_s": 1023.33,
+    "ttft_ms": 71.79,
+    "pp_1k_ms": 643.38,
+    "pp_1k_tok_per_s": 1591.59,
+    "pp_4k_ms": 2631.37,
+    "pp_4k_tok_per_s": 1556.6,
     "tg_prose_256": {
-      "steps": 78,
-      "total_ms": 1748.69,
-      "ms_per_step": 22.419,
-      "tok_per_s": 145.82,
-      "mean_accepted": 3.2692,
-      "draft_ms": 2.003,
-      "verify_ms": 19.261
+      "steps": 86,
+      "total_ms": 1982.16,
+      "ms_per_step": 23.048,
+      "tok_per_s": 128.65,
+      "mean_accepted": 2.9651,
+      "draft_ms": 1.994,
+      "verify_ms": 19.876
     },
     "tg_code_256": {
-      "steps": 67,
-      "total_ms": 1511.67,
-      "ms_per_step": 22.562,
-      "tok_per_s": 168.69,
-      "mean_accepted": 3.806,
-      "draft_ms": 2.003,
-      "verify_ms": 19.592
+      "steps": 73,
+      "total_ms": 1690.41,
+      "ms_per_step": 23.156,
+      "tok_per_s": 150.85,
+      "mean_accepted": 3.4932,
+      "draft_ms": 1.999,
+      "verify_ms": 20.075
     },
     "tg_prose_256_verify_step": {
-      "steps": 78,
-      "total_ms": 1747.05,
-      "ms_per_step": 22.398,
-      "tok_per_s": 145.96,
-      "mean_accepted": 3.2692,
-      "draft_ms": 2.003,
-      "verify_ms": 19.261
+      "steps": 86,
+      "total_ms": 1981.64,
+      "ms_per_step": 23.042,
+      "tok_per_s": 128.68,
+      "mean_accepted": 2.9651,
+      "draft_ms": 1.994,
+      "verify_ms": 19.876
     },
     "tg_code_256_verify_step": {
-      "steps": 67,
-      "total_ms": 1514.15,
-      "ms_per_step": 22.599,
-      "tok_per_s": 168.41,
-      "mean_accepted": 3.806,
-      "draft_ms": 2.003,
-      "verify_ms": 19.592
+      "steps": 73,
+      "total_ms": 1689.11,
+      "ms_per_step": 23.138,
+      "tok_per_s": 150.97,
+      "mean_accepted": 3.4932,
+      "draft_ms": 1.999,
+      "verify_ms": 20.075
     },
-    "load_time_s": 3.985,
-    "vram_after_load_gib": 11.452,
-    "peak_vram_gib": 11.761,
+    "load_time_s": 3.852,
+    "vram_after_load_gib": 11.417,
+    "peak_vram_gib": 11.696,
     "peak_vram_under_12gib": true
   },
   "previews": {
-    "prose_256": "<think>\nThe user wants a detailed explanation of modern GPU memory hierarchies, covering several specific topics:\n1. HBM bandwidth\n2. L2 cache persistence\n3. Shared memory bank conflicts\n4. Register file occupancy\n5. Warp scheduling\n6. Tensor Core throughput ceilings\n\nLet me organize this comprehensively, covering each topic in detail with technical specifics. I'll structure this as a layered expl",
-    "code_256": "<think>\nThe user wants a complete, well-documented Python module implementing an LRU cache with:\n1. TTL expiration\n2. Thread safety using RLock\n3. Hit/miss statistics\n4. Unit tests\n\nLet me think about the design:\n\n**LRU Cache with TTL:**\n- A cache that stores key-value pairs\n- Each entry has a TTL (time-to-live) - entries expire after a certain duration\n- LRU eviction: when"
+    "prose_256": "<think>\n\n</think>\n\nModern GPU architectures (particularly NVIDIA’s datacenter-class GPUs like the H100 and A100) are designed to maximize throughput by managing a complex hierarchy of memory and compute resources. Here is a detailed breakdown of how these components interact.\n\n### 1. HBM Bandwidth and Memory Hierarchy\n\n**High-Bandwidth Memory (HBM)** is the primary global memory for modern GPUs. I",
+    "code_256": "<think>\nThe user wants a complete, well-documented Python module implementing an LRU cache with:\n1. TTL (Time-To-Live) expiration\n2. Thread safety using RLock\n3. Hit/miss statistics\n4. Unit tests\n\nLet me think about the design:\n\n**LRU Cache with TTL:**\n- We need a cache that evicts items based on LRU (Least Recently Used) policy\n- Each item has a TTL (time"
   }
 }

@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import gc
 import json
+import math
 import os
 import pathlib
 import shutil
@@ -51,6 +52,24 @@ DEFAULT_EVAL_OUT = ROOT / "outputs" / "eval_27b_12gb_superkv.json"
 
 def _tp(msg: str) -> None:
     print(f"@@TP {msg}", flush=True)
+
+
+def build_sylvester_hadamard(n: int) -> np.ndarray:
+    """Normalized Sylvester Hadamard matrix H_n (H_n^T = H_n, H_n^T H_n = I_n)."""
+    if n < 1 or (n & (n - 1)) != 0:
+        raise ValueError(f"n must be a power of 2, got {n}")
+    h = np.array([[1.0]], dtype=np.float64)
+    while h.shape[0] < n:
+        h = np.block([[h, h], [h, -h]])
+    return (h / math.sqrt(float(n))).astype(np.float32)
+
+
+def build_block64_hadamard(dim: int) -> np.ndarray:
+    """Exact orthogonal block-64 matrix Q_c = I_{dim/64} (x) H_64."""
+    if dim % 64 != 0:
+        raise ValueError(f"dim must be divisible by 64, got {dim}")
+    h64 = build_sylvester_hadamard(64)
+    return np.kron(np.eye(dim // 64, dtype=np.float32), h64).astype(np.float32)
 
 
 def _gpu_used_mib(gpu_id: int) -> float:
@@ -273,7 +292,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Ultra-compact 12 GB-target Qwen3.8-27B Soliton + Super-KV exporter.")
     p.add_argument("--model-dir", type=pathlib.Path, default=DEFAULT_MODEL_DIR)
     p.add_argument("--out-dir", type=pathlib.Path, default=None)
-    p.add_argument("--bacodi-out", type=pathlib.Path, default=DEFAULT_BACODI_OUT)
+    p.add_argument("--bacodi-out", "--out-bacodi", dest="bacodi_out", type=pathlib.Path, default=DEFAULT_BACODI_OUT)
     p.add_argument("--calib-npy", type=pathlib.Path, default=DEFAULT_CALIB_NPY)
     p.add_argument("--calib-seqs", type=int, default=64, help="Calibration sequences (even -> exact 50/50 mix; default: 64 = 131,072 tokens).")
     p.add_argument("--calib-seq-len", type=int, default=2048)
@@ -289,6 +308,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--smoke-test", action="store_true", help="Run synthetic micro-model smoke test (GPU if available) including .bacodi pack & verification.")
     p.add_argument("--resume", action="store_true")
     p.add_argument("--skip-transmute", action="store_true")
+    p.add_argument("--repack-only", action="store_true", help="Skip transmutation and directly pack .bacodi on CPU from existing --out-dir.")
     p.add_argument("--skip-codi-vram-probe", action="store_true", help="Skip built-in codi-engine VRAM probe (e.g. when running external validator on GPU 1).")
     p.add_argument(
         "--o-proj-w3",
@@ -314,6 +334,12 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=True,
         help="Pre-pack eligible W2_E8_SVD32_G64 tensors in native w2e8-kernels formato v5 when supported by codi_dev.soliton_exporter (default: True).",
     )
+    p.add_argument(
+        "--prepack-w4-p",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Pre-pack eligible W4_SYM_G64 tensors in native formato p when supported by codi_dev.soliton_exporter (default: True).",
+    )
     p.add_argument("--eval-out", type=pathlib.Path, default=DEFAULT_EVAL_OUT)
     return p.parse_args(argv)
 
@@ -322,17 +348,19 @@ def _pack_12gb_bacodi(
     hf_dir: pathlib.Path,
     out_bacodi: pathlib.Path,
     *,
-    min_free_disk_gb: float,
+    min_free_disk_gb: float = 12.5,
     prepack_imma: bool = True,
     prepack_w2e8_v5: bool = True,
+    prepack_w4_p: bool = True,
     phase_name: str | None = "empaquetar_bacodi",
 ) -> dict[str, Any]:
-    """Pack ultra-compact `.bacodi` (embed_tokens W8_SYM_PC, lm_head W4_SYM_G64, attn.w_qkvg W4_SYM_G64, zero-requant MLPs/GDN)."""
+    """Pack ultra-compact `.bacodi` (Absorbed TransMLA + W8 embed + W4_P lm_head/attn/GDN + W2_E8_V5/W3 MLPs)."""
     free_gb = shutil.disk_usage(out_bacodi.parent).free / 1e9
     if phase_name:
         _tp(f'fase={phase_name} tope=1200 detalle="Empaquetando .bacodi 12GB v3 (disco libre: {free_gb:.1f} GB)"')
-    if free_gb - 12.0 < min_free_disk_gb:
-        raise RuntimeError(f"Disco insuficiente para pack_12gb: {free_gb:.1f} GB libres < {min_free_disk_gb + 12.0:.1f} GB")
+    req_free_gb = max(12.5, float(min_free_disk_gb)) if min_free_disk_gb > 0 else 0.0
+    if free_gb < req_free_gb:
+        raise RuntimeError(f"Disco insuficiente para pack_12gb: {free_gb:.1f} GB libres < {req_free_gb:.1f} GB")
 
     if str(CODI_ENGINE_PYTHON) not in sys.path:
         sys.path.insert(0, str(CODI_ENGINE_PYTHON))
@@ -366,6 +394,9 @@ def _pack_12gb_bacodi(
     flag_w2e8_v5 = int(getattr(_se, "FLAG_PREPACKED_W2E8_V5", 0))
     repack_w2_e8_v5 = getattr(_se, "repack_w2_e8_canonical_to_v5", None)
     use_w2e8_v5 = bool(prepack_imma and prepack_w2e8_v5 and flag_w2e8_v5 and repack_w2_e8_v5 is not None)
+    flag_w4_p = int(getattr(_se, "FLAG_PREPACKED_W4_P", 0))
+    repack_w4_p = getattr(_se, "repack_w4_canonical_to_p", None)
+    use_w4_p = bool(prepack_imma and prepack_w4_p and flag_w4_p and repack_w4_p is not None)
 
     t0 = time.monotonic()
     cfg_raw = json.loads((hf_dir / "config.json").read_text(encoding="utf-8"))
@@ -395,6 +426,11 @@ def _pack_12gb_bacodi(
     layer_types = [str(t) for t in cfg["layer_types"][:num_layers]]
     swa_layers = [int(x) for x in (cfg.get("swa_zone1_layers") or [])]
     swa_window = int(cfg.get("swa_window") or 0) if swa_layers else 0
+    c_kv_dim = int(cfg.get("mla_c_kv_dim", 768))
+    q_c = build_block64_hadamard(c_kv_dim)
+    orth_err = float(np.max(np.abs(q_c @ q_c.T - np.eye(c_kv_dim, dtype=np.float32))))
+    if orth_err >= 1e-6:
+        raise RuntimeError(f"Q_c orthogonality check failed for c_kv_dim={c_kv_dim}: err={orth_err}")
 
     idx = json.loads((hf_dir / "model.safetensors.index.json").read_text(encoding="utf-8"))
     weight_map = {k: hf_dir / fname for k, fname in idx["weight_map"].items()}
@@ -480,27 +516,32 @@ def _pack_12gb_bacodi(
         "linear_value_head_dim": lin_v_dim,
         "linear_conv_kernel_dim": conv_k,
         "vocab_size": vocab_size,
-        "mla_c_kv_dim": int(cfg.get("mla_c_kv_dim", 768)),
+        "kv_transmla_absorbed": True,
+        "kv_spectral_tiered": True,
+        "mla_c_kv_dim": c_kv_dim,
         "kv_soliton_mode": "pesq_transmla_spectral",
         "soliton_gdn": {"enabled": True, "chunk_size": 64, "state_dtype": "fp32"},
         "soliton_pesq": {
             "enabled": True,
-            "rope_dtype": "int8",
-            "nope_v_dtype": "int4_g64",
+            "transmla_absorbed": True,
+            "spectral_tiered": True,
+            "clip4": 0.88,
             "swa_zone1_layers": swa_layers,
             "swa_zone1_window": swa_window,
-            "c_kv_dim": int(cfg.get("mla_c_kv_dim", 768)),
+            "c_kv_dim": c_kv_dim,
         },
         "embed_dtype": "w8_sym_pc",
         "lm_head_dtype": "w4_sym_g64",
         "prepacked_imma_tile16": bool(prepack_imma),
         "prepacked_w2e8_v5": bool(use_w2e8_v5),
+        "prepacked_w4_p": bool(use_w4_p),
     }
 
     writer_flags = (
         FLAG_SOLITON_CORE
         | (FLAG_PREPACKED_IMMA_TILE16 if prepack_imma else 0)
         | (flag_w2e8_v5 if use_w2e8_v5 else 0)
+        | (flag_w4_p if use_w4_p else 0)
     )
     writer = SolitonBacodiWriter(manifest=manifest, flags=writer_flags)
     dtype_counts: dict[str, int] = {}
@@ -529,7 +570,10 @@ def _pack_12gb_bacodi(
         sc = np.ascontiguousarray(scales_f16, dtype="<f2")
         if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W4_SYM_G64, shape):
             pk_arr = np.frombuffer(packed_bytes, dtype=np.uint8).reshape(shape[0], shape[1] // 2)
-            pk_arr, sc = repack_w4_canonical_to_imma_tile16(pk_arr, sc)
+            if use_w4_p:
+                pk_arr, sc = repack_w4_p(pk_arr, sc)
+            else:
+                pk_arr, sc = repack_w4_canonical_to_imma_tile16(pk_arr, sc)
             packed_bytes = pk_arr.tobytes()
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(name, packed_bytes, shape, SolitonDtype.W4_SYM_G64, group_size=64, scale_name=f"{name}.scales")
@@ -659,32 +703,54 @@ def _pack_12gb_bacodi(
             w_dkv = deq_lin(src_p + "self_attn.W_dkv")
             w_uk = deq_lin(src_p + "self_attn.W_uk")
             w_uv = deq_lin(src_p + "self_attn.W_uv")
-            k_rope_h = w_kr.reshape(num_kv_heads, rotary_dim, hidden_size)
-            k_nope_h = (w_uk @ w_dkv).reshape(num_kv_heads, nope_dim, hidden_size)
-            k_eff = np.concatenate([k_rope_h, k_nope_h], axis=1).reshape(num_kv_heads * head_dim, hidden_size)
-            v_eff = w_uv @ w_dkv
-            qkvg = np.concatenate([w_q, k_eff, v_eff], axis=0)
-            p_b, sc_f16 = quant_w4_g64_np(qkvg)
-            add_w4_raw(dst_p + "attn.w_qkvg", p_b, sc_f16, qkvg.shape)
+            gamma_qn = 1.0 + load_f32(src_p + "self_attn.q_norm.weight")
+            gamma_kn = 1.0 + load_f32(src_p + "self_attn.k_norm.weight")
+
+            # Absorbed TransMLA offline folding (0 runtime FLOPs):
+            #   W_dkv_rot = Q_c @ W_dkv                              [c_kv_dim, hidden_size]
+            #   w_q_kr_dkv = [w_q; W_kr; W_dkv_rot]                  [q_out + 256 + c_kv_dim, hidden_size] (W4_SYM_G64)
+            #   W_uk_rot = diag(gamma_kn[64:256]) * W_uk @ Q_c^T     [num_kv_heads, nope_dim, c_kv_dim] (W16_FP16)
+            #   W_uv_rot = W_uv @ Q_c^T                              [num_kv_heads, head_dim, c_kv_dim] (W16_FP16)
+            w_dkv_rot = q_c @ w_dkv
+            w_q_kr_dkv = np.concatenate([w_q, w_kr, w_dkv_rot], axis=0)
+            p_b, sc_f16 = quant_w4_g64_np(w_q_kr_dkv)
+            add_w4_raw(dst_p + "attn.w_q_kr_dkv", p_b, sc_f16, w_q_kr_dkv.shape)
+
+            gamma_nope = gamma_kn[rotary_dim:head_dim]
+            w_uk_rot = (w_uk.reshape(num_kv_heads, nope_dim, c_kv_dim) * gamma_nope[None, :, None]) @ q_c.T
+            w_uv_rot = w_uv.reshape(num_kv_heads, head_dim, c_kv_dim) @ q_c.T
+            add_fp16(dst_p + "attn.w_uk_rot", w_uk_rot)
+            add_fp16(dst_p + "attn.w_uv_rot", w_uv_rot)
+
             repack_linear(dst_p + "attn.o_proj", [src_p + "self_attn.o_proj"])
-            add_f32(dst_p + "attn.q_norm.weight", 1.0 + load_f32(src_p + "self_attn.q_norm.weight"))
-            add_f32(dst_p + "attn.k_norm.weight", 1.0 + load_f32(src_p + "self_attn.k_norm.weight"))
+            add_f32(dst_p + "attn.q_norm.weight", gamma_qn)
+            add_f32(dst_p + "attn.k_norm.weight", gamma_kn)
 
         repack_linear(dst_p + "mlp.w_gate_up", [src_p + "mlp.gate_proj", src_p + "mlp.up_proj"])
         repack_linear(dst_p + "mlp.down_proj", [src_p + "mlp.down_proj"])
         _tp(f'hecho={l + 1} total={num_layers} unidad=capas detalle="Pack 12GB .bacodi {l + 1}/{num_layers}"')
 
-    hdr = writer.write(out_bacodi)
+    tmp_bacodi = out_bacodi.with_suffix(".bacodi.tmp")
+    try:
+        hdr = writer.write(tmp_bacodi)
+        os.replace(tmp_bacodi, out_bacodi)
+    except Exception:
+        tmp_bacodi.unlink(missing_ok=True)
+        raise
     f_bytes = out_bacodi.stat().st_size
     res = {
         "bacodi_path": str(out_bacodi),
         "bacodi_bytes": f_bytes,
         "bacodi_gb": round(f_bytes / 1e9, 4),
         "bacodi_gib": round(f_bytes / (1024**3), 4),
+        "flags_hex": hex(writer_flags),
         "num_tensors": hdr.num_tensors,
         "dtype_counts": dtype_counts,
+        "kv_transmla_absorbed": True,
+        "mla_c_kv_dim": c_kv_dim,
         "prepacked_imma_tile16": bool(prepack_imma),
         "prepacked_w2e8_v5": bool(use_w2e8_v5),
+        "prepacked_w4_p": bool(use_w4_p),
         "elapsed_s": round(time.monotonic() - t0, 2),
         "free_gb_after": round(shutil.disk_usage(out_bacodi.parent).free / 1e9, 2),
     }
@@ -772,6 +838,21 @@ print("CODI_VRAM_JSON=" + json.dumps(res), flush=True)
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parse_args(argv)
+    if args.repack_only:
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+        out_dir = args.out_dir if args.out_dir is not None else DEFAULT_OUT_DIR
+        pack_res = _pack_12gb_bacodi(
+            out_dir,
+            args.bacodi_out,
+            min_free_disk_gb=12.5,
+            prepack_imma=args.prepack_imma,
+            prepack_w2e8_v5=args.prepack_w2e8_v5,
+            prepack_w4_p=args.prepack_w4_p,
+        )
+        print("\n=== REPACK_27B_12GB_SUPERKV_SUMMARY ===", flush=True)
+        print(json.dumps(pack_res, indent=2, ensure_ascii=False), flush=True)
+        return 0
+
     is_synthetic = bool(args.dry_run_synthetic or args.smoke_test)
     if args.dry_run_synthetic and not args.smoke_test:
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -1574,6 +1655,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     min_free_disk_gb=0.0,
                     prepack_imma=args.prepack_imma,
                     prepack_w2e8_v5=args.prepack_w2e8_v5,
+                    prepack_w4_p=args.prepack_w4_p,
                     phase_name=None,
                 )
                 report["bacodi_pack"] = pack_res
@@ -1627,6 +1709,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     min_free_disk_gb=args.min_free_disk_gb,
                     prepack_imma=args.prepack_imma,
                     prepack_w2e8_v5=args.prepack_w2e8_v5,
+                    prepack_w4_p=args.prepack_w4_p,
                 )
                 report["bacodi_pack"] = pack_res
 
