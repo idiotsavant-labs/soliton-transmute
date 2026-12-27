@@ -8,7 +8,7 @@ Targets **<= 11.5 GiB total VRAM on a 12 GB GPU** (weights + Super-KV + GDN FP32
       * 56 interior/deep MLPs -> `W2_E8_SVD32_G64` (+ FWHT-256 + Top-32 FP16 SVD Bound-State)
   - 48 Soliton-GDN layers: FP32 state params + 3-step scalar Newton `dt_bias` drift zeroing,
     BF16 `in_proj_a`/`in_proj_b`, RA-GPTQ `W4_SYM_G64` on `in_proj_qkv`/`in_proj_z`/`out_proj`
-  - 16 Full-Attention Super-KV layers: `#2 TransMLA` (`c_kv=512`) from real 50/50 mixed-calib FP64 `Sigma_x`
+  - 16 Full-Attention Super-KV layers: `#2 TransMLA` (`c_kv=768`) from real 50/50 mixed-calib FP64 `Sigma_x`
     + `#1 PESQ` shielded `W_kr` (`W8_SYM_PC`) + RA-GPTQ `W4_SYM_G64` + Zona I SWA (`L3,L7,L11 W=4096`)
     + spectral-tiered Super-KV metadata (`kv_soliton_mode="pesq_transmla_spectral"`)
   - Vocab (248,320) compression in `.bacodi` (100% native `codi-engine` CUDA support without editing `codi-engine`):
@@ -280,7 +280,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p.add_argument("--micro-bs", type=int, default=2)
     p.add_argument("--eval-seqs", type=int, default=8)
     p.add_argument("--eval-seq-len", type=int, default=512)
-    p.add_argument("--mla-c-kv-dim", type=int, default=512, help="TransMLA compressed KV dim (default: 512).")
+    p.add_argument("--mla-c-kv-dim", type=int, default=768, help="TransMLA compressed KV dim (default: 768).")
     p.add_argument("--swa-window", type=int, default=4096)
     p.add_argument("--gpu", type=int, default=0)
     p.add_argument("--min-free-disk-gb", type=float, default=20.0)
@@ -308,6 +308,12 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=True,
         help="Pre-pack eligible W4/W3/W2_E8 tensors in native tile16-IMMA layout on disk (default: True).",
     )
+    p.add_argument(
+        "--prepack-w2e8-v5",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Pre-pack eligible W2_E8_SVD32_G64 tensors in native w2e8-kernels formato v5 when supported by codi_dev.soliton_exporter (default: True).",
+    )
     p.add_argument("--eval-out", type=pathlib.Path, default=DEFAULT_EVAL_OUT)
     return p.parse_args(argv)
 
@@ -318,6 +324,7 @@ def _pack_12gb_bacodi(
     *,
     min_free_disk_gb: float,
     prepack_imma: bool = True,
+    prepack_w2e8_v5: bool = True,
     phase_name: str | None = "empaquetar_bacodi",
 ) -> dict[str, Any]:
     """Pack ultra-compact `.bacodi` (embed_tokens W8_SYM_PC, lm_head W4_SYM_G64, attn.w_qkvg W4_SYM_G64, zero-requant MLPs/GDN)."""
@@ -337,6 +344,7 @@ def _pack_12gb_bacodi(
     from safetensors import safe_open
 
     from codi_dev.quant import pack_w4_sym_from_q
+    from codi_dev import soliton_exporter as _se
     from codi_dev.soliton_exporter import (
         FLAG_PREPACKED_IMMA_TILE16,
         FLAG_SOLITON_CORE,
@@ -355,6 +363,9 @@ def _pack_12gb_bacodi(
         repack_w3_lloyd_canonical_to_imma_tile16,
         repack_w4_canonical_to_imma_tile16,
     )
+    flag_w2e8_v5 = int(getattr(_se, "FLAG_PREPACKED_W2E8_V5", 0))
+    repack_w2_e8_v5 = getattr(_se, "repack_w2_e8_canonical_to_v5", None)
+    use_w2e8_v5 = bool(prepack_imma and prepack_w2e8_v5 and flag_w2e8_v5 and repack_w2_e8_v5 is not None)
 
     t0 = time.monotonic()
     cfg_raw = json.loads((hf_dir / "config.json").read_text(encoding="utf-8"))
@@ -469,7 +480,7 @@ def _pack_12gb_bacodi(
         "linear_value_head_dim": lin_v_dim,
         "linear_conv_kernel_dim": conv_k,
         "vocab_size": vocab_size,
-        "mla_c_kv_dim": int(cfg.get("mla_c_kv_dim", 512)),
+        "mla_c_kv_dim": int(cfg.get("mla_c_kv_dim", 768)),
         "kv_soliton_mode": "pesq_transmla_spectral",
         "soliton_gdn": {"enabled": True, "chunk_size": 64, "state_dtype": "fp32"},
         "soliton_pesq": {
@@ -478,14 +489,19 @@ def _pack_12gb_bacodi(
             "nope_v_dtype": "int4_g64",
             "swa_zone1_layers": swa_layers,
             "swa_zone1_window": swa_window,
-            "c_kv_dim": int(cfg.get("mla_c_kv_dim", 512)),
+            "c_kv_dim": int(cfg.get("mla_c_kv_dim", 768)),
         },
         "embed_dtype": "w8_sym_pc",
         "lm_head_dtype": "w4_sym_g64",
         "prepacked_imma_tile16": bool(prepack_imma),
+        "prepacked_w2e8_v5": bool(use_w2e8_v5),
     }
 
-    writer_flags = FLAG_SOLITON_CORE | (FLAG_PREPACKED_IMMA_TILE16 if prepack_imma else 0)
+    writer_flags = (
+        FLAG_SOLITON_CORE
+        | (FLAG_PREPACKED_IMMA_TILE16 if prepack_imma else 0)
+        | (flag_w2e8_v5 if use_w2e8_v5 else 0)
+    )
     writer = SolitonBacodiWriter(manifest=manifest, flags=writer_flags)
     dtype_counts: dict[str, int] = {}
 
@@ -546,7 +562,10 @@ def _pack_12gb_bacodi(
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(c.shape[0]), int(c.shape[1]) * 8)
         if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W2_E8_SVD32_G64, shape):
-            c, sc = repack_w2_e8_canonical_to_imma_tile16(c, sc)
+            if use_w2e8_v5:
+                c, sc = repack_w2_e8_v5(c, sc)
+            else:
+                c, sc = repack_w2_e8_canonical_to_imma_tile16(c, sc)
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name, c.tobytes(), shape, SolitonDtype.W2_E8_SVD32_G64, group_size=64,
@@ -664,6 +683,8 @@ def _pack_12gb_bacodi(
         "bacodi_gib": round(f_bytes / (1024**3), 4),
         "num_tensors": hdr.num_tensors,
         "dtype_counts": dtype_counts,
+        "prepacked_imma_tile16": bool(prepack_imma),
+        "prepacked_w2e8_v5": bool(use_w2e8_v5),
         "elapsed_s": round(time.monotonic() - t0, 2),
         "free_gb_after": round(shutil.disk_usage(out_bacodi.parent).free / 1e9, 2),
     }
@@ -1552,6 +1573,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     smoke_bacodi,
                     min_free_disk_gb=0.0,
                     prepack_imma=args.prepack_imma,
+                    prepack_w2e8_v5=args.prepack_w2e8_v5,
                     phase_name=None,
                 )
                 report["bacodi_pack"] = pack_res
@@ -1604,6 +1626,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     args.bacodi_out,
                     min_free_disk_gb=args.min_free_disk_gb,
                     prepack_imma=args.prepack_imma,
+                    prepack_w2e8_v5=args.prepack_w2e8_v5,
                 )
                 report["bacodi_pack"] = pack_res
 
