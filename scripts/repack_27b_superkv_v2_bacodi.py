@@ -29,7 +29,9 @@ from typing import Any, Sequence
 
 import numpy as np
 
-CODI_ENGINE_PYTHON = pathlib.Path("/home/usuario/proyectos/codi-engine/python")
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CODI_ENGINE_DIR = pathlib.Path(os.environ.get("CODI_ENGINE_DIR") or ROOT.parent / "codi-engine")
+CODI_ENGINE_PYTHON = CODI_ENGINE_DIR / "python"
 DEFAULT_HF_DIR = pathlib.Path("/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv")
 DEFAULT_OUT_BACODI = pathlib.Path("/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v2.bacodi")
 DEFAULT_V1_BACODI = pathlib.Path("/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv.bacodi")
@@ -338,6 +340,8 @@ def repack_superkv_v2_bacodi(
     from codi_dev.quant import pack_w4_sym_from_q
     from codi_dev.soliton_exporter import (
         FLAG_PREPACKED_IMMA_TILE16,
+        FLAG_PREPACKED_W2E8_V5,
+        FLAG_PREPACKED_W4_P,
         FLAG_SOLITON_CORE,
         SolitonBacodiWriter,
         SolitonDtype,
@@ -350,9 +354,9 @@ def repack_superkv_v2_bacodi(
         repack_vllm_w2_e8_to_codi,
         repack_vllm_w3_lloyd_to_codi,
         repack_vllm_w4_to_codi,
-        repack_w2_e8_canonical_to_imma_tile16,
-        repack_w3_lloyd_canonical_to_imma_tile16,
-        repack_w4_canonical_to_imma_tile16,
+        pack_w2_e8_native,
+        pack_w3_lloyd_native,
+        repack_w4_canonical_to_p,
     )
 
     t0 = time.monotonic()
@@ -488,9 +492,11 @@ def repack_superkv_v2_bacodi(
         "embed_dtype": "w8_sym_pc",
         "lm_head_dtype": "w4_sym_g64",
         "prepacked_imma_tile16": bool(prepack_imma),
+        "prepacked_w2e8_v5": False,  # True solo si queda algun W2_E8 en v5
+        "prepacked_w4_p": bool(prepack_imma),
     }
 
-    writer_flags = FLAG_SOLITON_CORE | (FLAG_PREPACKED_IMMA_TILE16 if prepack_imma else 0)
+    writer_flags = FLAG_SOLITON_CORE | ((FLAG_PREPACKED_IMMA_TILE16 | FLAG_PREPACKED_W4_P) if prepack_imma else 0)
     writer = SolitonBacodiWriter(manifest=manifest, flags=writer_flags)
     dtype_counts: dict[str, int] = {}
 
@@ -518,7 +524,7 @@ def repack_superkv_v2_bacodi(
         sc = np.ascontiguousarray(scales_f16, dtype="<f2")
         if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W4_SYM_G64, shape):
             pk_arr = np.frombuffer(packed_bytes, dtype=np.uint8).reshape(shape[0], shape[1] // 2)
-            pk_arr, sc = repack_w4_canonical_to_imma_tile16(pk_arr, sc)
+            pk_arr, sc = repack_w4_canonical_to_p(pk_arr, sc)
             packed_bytes = pk_arr.tobytes()
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(name, packed_bytes, shape, SolitonDtype.W4_SYM_G64, group_size=64, scale_name=f"{name}.scales")
@@ -534,19 +540,20 @@ def repack_superkv_v2_bacodi(
         p = np.ascontiguousarray(packed_codi, dtype=np.uint8)
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(p.shape[0]), int(p.shape[1] * 8 // 3))
-        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W3_LLOYD_G64, shape):
-            p, sc = repack_w3_lloyd_canonical_to_imma_tile16(p, sc)
+        dt = SolitonDtype.W3_LLOYD_G64
+        if prepack_imma:
+            p, sc, dt = pack_w3_lloyd_native(p, sc)
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name,
             p.tobytes(),
             shape,
-            SolitonDtype.W3_LLOYD_G64,
+            dt,
             group_size=64,
             scale_name=f"{name}.scales",
             reserved=pack_hadamard_reserved(had_block),
         )
-        _bump("W3_LLOYD_G64")
+        _bump(dt.name)
 
     def add_w2_repacked(
         name: str,
@@ -559,14 +566,18 @@ def repack_superkv_v2_bacodi(
         c = np.ascontiguousarray(codes_u16, dtype="<u2")
         sc = np.ascontiguousarray(scales_g64, dtype="<f2")
         shape = (int(c.shape[0]), int(c.shape[1]) * 8)
-        if prepack_imma and is_imma_tile16_eligible(SolitonDtype.W2_E8_SVD32_G64, shape):
-            c, sc = repack_w2_e8_canonical_to_imma_tile16(c, sc)
+        dt = SolitonDtype.W2_E8_SVD32_G64
+        if prepack_imma:
+            c, sc, dt = pack_w2_e8_native(c, sc, int(svd_a.shape[0]) if svd_a is not None and svd_b is not None else 0)
+            if dt == SolitonDtype.W2_E8_SVD32_G64 and is_imma_tile16_eligible(dt, shape):
+                writer.flags |= FLAG_PREPACKED_W2E8_V5
+                writer.manifest["prepacked_w2e8_v5"] = True
         writer.add_tensor(f"{name}.scales", sc.tobytes(), sc.shape, SolitonDtype.FP16)
         writer.add_tensor(
             name,
             c.tobytes(),
             shape,
-            SolitonDtype.W2_E8_SVD32_G64,
+            dt,
             group_size=64,
             scale_name=f"{name}.scales",
             reserved=pack_hadamard_reserved(had_block),
@@ -576,7 +587,7 @@ def repack_superkv_v2_bacodi(
             sb = np.ascontiguousarray(svd_b.astype(np.float16), dtype="<f2")
             writer.add_tensor(f"{name}.svd_a", sa.tobytes(), sa.shape, SolitonDtype.FP16)
             writer.add_tensor(f"{name}.svd_b", sb.tobytes(), sb.shape, SolitonDtype.FP16)
-        _bump("W2_E8_SVD32_G64")
+        _bump(dt.name)
 
     def repack_linear(dst_name: str, src_keys: list[str]) -> None:
         kind = detect_kind(src_keys[0])

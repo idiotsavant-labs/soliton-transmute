@@ -168,6 +168,34 @@ CUDA_VISIBLE_DEVICES=1 python3 scripts/eval_kv_ruler_niah_suite.py --device cuda
 python3 scripts/servir_simulador.py --port 8765
 ```
 
+### Transmute for `codi-engine`
+
+One command per model. The output is a new folder with everything `codi-engine` loads with no online conversion, and what the Studio needs to train packs: `.bacodi`, `.atnw8` (Super-KV, `c_kv=768`), `.vit` (vision), `.mtp`, `.dflash2`, `.meta.json` and the paired 16-bit HF model.
+
+```bash
+PY=<python with torch, transformers and safetensors; the 4b profile also needs accelerate>
+$PY scripts/transmutar.py --perfil 4b       --modelo <HF Qwen/Qwen3.5-4B> --salida <new folder>
+$PY scripts/transmutar.py --perfil 27b-11gb --modelo <27B BF16 model>    --salida <new folder>
+$PY scripts/transmutar.py --perfil 27b-18gb --modelo <27B BF16 model>    --salida <new folder> --placas 0,1
+```
+
+| Profile | Weights | MTP | DFlash2 |
+| --- | --- | --- | --- |
+| `4b` | official Qwen3.5-4B (checked by SHA-256), full vocabulary, W4 with Hessian, 8-bit head, Super-KV recovery | yes | only if a trained draft is given |
+| `27b-11gb` | W2 E8 / W3 Lloyd MLP, W4 attention and head, each matrix quantized once with its Hessian | no | yes |
+| `27b-18gb` | W4 with Hessian; 8 bits for head, embeddings, attention input and sensitive layers. What is left of the budget goes to the matrices with the most measured KL per byte | no | yes |
+
+- `--ver-opciones` lists the options of a profile and `--opcion name=value` changes one (for example `--opcion mtp=true`). From Python: `soliton_transmute.perfiles.transmutar(perfil, modelo, salida, placas, opciones, progreso)`.
+- `calibracion` sets the texts the Hessians come from: JSONL files in `4b` (empty = the Super-KV recovery texts in `datos`), a `.npy` of token ids `[samples, length]` in the 27B profiles. With `mezcla='{"calls": 1, "prose": 2}'` every profile takes JSONL files and gives each type its share; the type is the `tipo` field of the line or, without it, the file name. Short texts count too: `4b` uses them whole, and the 27B profiles join texts of the same type to fill each sample.
+- `cuantizador=signed` rounds the 4-bit weights with less error in the same file format (the scale of a group can be negative, and the integers are polished at the end). It needs a `codi-engine` that has it in `codi_dev.quant.W4_QUANTIZERS`. The default is `max`.
+- Only in `4b`: `secuencia=true` quantizes layer by layer, with the inputs the already quantized layers really give, and corrects each matrix for the error it receives; the attention input, which holds Super-KV, is not corrected. `base_superkv=<folder>` reuses the Super-KV recovery of another run instead of repeating it: it must come from the same model (every other tensor is compared) and takes no extra disk.
+- An interrupted 27B run continues with the same command. An existing folder from another run is never touched.
+- `27b-18gb` takes one or two GPUs: with two, one calibrates while the other quantizes. `4b` and `27b-11gb` use one.
+- The run fails if the result has a tensor the engine would not read as is, or if a file is missing.
+- `4b` and `27b-18gb` have a rotated residual stream, so their `.vit`, `.mtp` and `.dflash2` only work with their own `.bacodi`. The DFlash2 export needs a `codi-engine` whose `tools/export_dflash2.py` takes `--bacodi` (`SOLITON_EXPORT_DFLASH2` points to another copy).
+- Training the 4B DFlash2 draft is a separate step, done in `codi-engine` with `tools/train/trainer_dflash2.py` against the new `.bacodi`. To add it: `scripts/transmutar.py --perfil 4b --salida <folder> --solo-dflash2 <draft folder>`.
+- Compare a model with its 16-bit source, in the real engine and always on the same texts: `python -m soliton_transmute.perfiles.medir --bacodi <file> --modelo <HF> --salida outputs/<name>.json`.
+
 ---
 
 <details>

@@ -13,7 +13,8 @@ import sys
 import time
 from pathlib import Path
 
-CODI_PY = "/home/usuario/proyectos/codi-engine/python"
+CODI_DIR = os.environ.get("CODI_ENGINE_DIR") or str(Path(__file__).resolve().parents[2] / "codi-engine")
+CODI_PY = os.path.join(CODI_DIR, "python")
 if CODI_PY not in sys.path:
     sys.path.insert(0, CODI_PY)
 user_site = Path.home() / ".local" / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
@@ -22,9 +23,9 @@ if user_site.is_dir() and str(user_site) not in sys.path:
 
 from codi_runtime.engine import CodiEngine
 
-MODEL_PATH = "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi"
-DFLASH2_PATH = "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3.bacodi.dflash2"
-TOKENIZER_DIR = "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3"
+TOKENIZER_DIR = os.environ.get("SOLITON_27B_OUT") or "/home/usuario/Proyectos/models-cache/qwen3.8-27b-soliton-12gb-superkv-v3"
+MODEL_PATH = os.environ.get("SOLITON_27B_BACODI") or TOKENIZER_DIR + "-q.bacodi"
+DFLASH2_PATH = MODEL_PATH + ".dflash2"
 DEFAULT_OUT_JSON = Path("/home/usuario/proyectos/soliton-transmute/outputs/codi_verify_27b_v3_ckv768.json")
 
 PROSE_PROMPT = (
@@ -67,7 +68,7 @@ def tp(step: int, total: int, unidad: str, detail: str) -> None:
 def get_codi_commit() -> str:
     try:
         r = subprocess.run(
-            ["git", "-C", "/home/usuario/proyectos/codi-engine", "rev-parse", "--short", "HEAD"],
+            ["git", "-C", CODI_DIR, "rev-parse", "--short", "HEAD"],
             capture_output=True, text=True, check=True,
         )
         return r.stdout.strip()

@@ -27,6 +27,11 @@ Supported quantization modes:
         ``W_kr``, ``model.visual.*``, ``visual.*``, and ``mtp.*`` via ``ignore``.
       * Writes ``quantization_config`` at BOTH top-level ``config.json`` AND inside ``text_config``.
 
+  - ``--quant codi_superkv``:
+      * Complete codi-engine base, written by codi-engine's own ``prepare-base``: ``.bacodi`` in profile
+        ``w4_lm8_g64p_superkv`` (W4 g64 formato p, TransMLA absorbed at ``c_kv=768``), ``.bacodi.atnw8``,
+        ``.bacodi.meta.json`` and the paired HF model ``base_superkv/`` used to train packs.
+
 Emits linear ``@@TP`` progress across ``preparar,copiar_visual_y_mtp,transmutar_capas,evaluar_kl``.
 """
 
@@ -44,7 +49,8 @@ import tempfile
 import time
 from typing import Any, Sequence
 
-ROOT = pathlib.Path("/home/usuario/proyectos/soliton-transmute")
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CODI_ENGINE_DIR = pathlib.Path(os.environ.get("CODI_ENGINE_DIR") or ROOT.parent / "codi-engine")
 DEFAULT_MODEL_DIR = pathlib.Path(
     "/home/usuario/.cache/huggingface/hub/models--Qwen--Qwen3.5-4B/"
     "snapshots/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
@@ -52,6 +58,8 @@ DEFAULT_MODEL_DIR = pathlib.Path(
 DEFAULT_CALIB_JSONL = ROOT / "outputs" / "calib_v3_27b.jsonl"
 DEFAULT_OUT_V3 = pathlib.Path("/home/usuario/Proyectos/models-cache/qwen3.5-4b-soliton-vl-v3")
 DEFAULT_OUT_W4A8 = pathlib.Path("/home/usuario/Proyectos/models-cache/qwen3.5-4b-soliton-vl-w4a8")
+DEFAULT_OUT_CODI = pathlib.Path("/home/usuario/Proyectos/models-cache/qwen3.5-4b-soliton-codi")
+CODI_SUPERKV_PROFILE = "w4_lm8_g64p_superkv"
 
 AUX_COPY_FILES: tuple[str, ...] = (
     "preprocessor_config.json",
@@ -73,14 +81,15 @@ def _tp(msg: str) -> None:
 
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="Full-stack Qwen3.5-4B Soliton-VL exporter (soliton_v3 or w4a8_ct)."
+        description="Full-stack Qwen3.5-4B Soliton-VL exporter (soliton_v3, w4a8_ct or codi_superkv)."
     )
     p.add_argument(
         "--quant",
         type=str,
         default="soliton_v3",
-        choices=("soliton_v3", "w4a8_ct"),
-        help="Quantization mode: 'soliton_v3' (mixed W2/W3/W4/W8) or 'w4a8_ct' (compressed-tensors Marlin W4 g128).",
+        choices=("soliton_v3", "w4a8_ct", "codi_superkv"),
+        help="Quantization mode: 'soliton_v3' (mixed W2/W3/W4/W8), 'w4a8_ct' (compressed-tensors Marlin W4 g128) "
+        "or 'codi_superkv' (complete codi-engine base: .bacodi + .atnw8 + .meta.json + base_superkv/).",
     )
     p.add_argument(
         "--model-dir",
@@ -118,7 +127,32 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Optional extra path to copy eval_report.json (e.g., outputs/eval_4b_soliton_vl_*.json).",
     )
-    return p.parse_args(argv)
+    p.add_argument(
+        "--prepare-base-args",
+        nargs=argparse.REMAINDER,
+        default=[],
+        help="Only with --quant codi_superkv, always last: extra options for codi-engine's `codi_train.py prepare-base` "
+        "(e.g. --superkv-steps 650 --atomic-tool-tokens --model-prefix base-k4-atomic).",
+    )
+    args = p.parse_args(argv)
+    if args.quant == "codi_superkv":
+        if args.dry_run:
+            p.error("--dry-run has no synthetic model for codi_superkv")
+        if args.mla_c_kv_dim != 768:
+            p.error("codi_superkv only supports --mla-c-kv-dim 768")
+    elif args.prepare_base_args:
+        p.error("--prepare-base-args needs --quant codi_superkv")
+    return args
+
+
+def _export_codi_superkv(args: argparse.Namespace) -> int:
+    from soliton_transmute.perfiles import p4b
+
+    p4b.exportar(
+        args.model_dir, args.out_dir if args.out_dir is not None else DEFAULT_OUT_CODI,
+        datos_superkv=args.calib_jsonl, args_prepare_base=args.prepare_base_args,
+    )
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -1167,6 +1201,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     # In real GPU mode, respect CUDA_VISIBLE_DEVICES granted by GPU Arbiter.
     if args.dry_run:
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
+
+    if args.quant == "codi_superkv":
+        return _export_codi_superkv(args)
 
     sys.path.insert(0, str(ROOT / "src"))
     from soliton_transmute import sysguard  # noqa: E402
